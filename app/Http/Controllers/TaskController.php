@@ -24,13 +24,15 @@ class TaskController extends Controller
         if ($filter === TaskFilter::Completed) {
             $tasks->whereNotNull('completed_at')->orderByDesc('completed_at');
         } else {
-            $tasks->whereNull('completed_at')
-                ->orderByRaw('CASE WHEN due_at IS NULL THEN 1 ELSE 0 END')
-                ->orderBy('due_at');
+            $tasks->whereNull('completed_at');
 
             if ($filter === TaskFilter::Overdue) {
                 $tasks->where('due_at', '<', now());
+            } elseif ($tasks->getConnection()->getDriverName() !== 'pgsql') {
+                $tasks->orderByRaw('CASE WHEN due_at IS NULL THEN 1 ELSE 0 END');
             }
+
+            $tasks->orderBy('due_at');
         }
 
         return Inertia::render('Tasks', [

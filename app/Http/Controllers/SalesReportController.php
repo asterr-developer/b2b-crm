@@ -67,16 +67,34 @@ class SalesReportController extends Controller
         ];
         $selected = $period['metric'] ?? null;
         $details = null;
+        $aggregated = null;
+        if (DB::getDriverName() === 'pgsql') {
+            // OFFSET 0 keeps PostgreSQL from expanding the timing subqueries into every aggregate.
+            $summary = DB::query()->fromSub((clone $timing)->offset(0), 'timed');
+            foreach ($metrics as $key => $metric) {
+                $start = $metric['start'];
+                $end = $metric['end'];
+                $summary->selectRaw("COUNT(*) FILTER (WHERE $end >= $start) AS {$key}_count")
+                    ->selectRaw("AVG(EXTRACT(EPOCH FROM ($end - $start))) FILTER (WHERE $end >= $start) AS {$key}_seconds");
+            }
+            $aggregated = $summary->first();
+        }
         foreach ($metrics as $key => &$metric) {
             $timed = DB::query()->fromSub($timing, 'timed')->whereNotNull($metric['start'])->whereNotNull($metric['end'])
                 ->whereColumn($metric['end'], '>=', $metric['start']);
-            $count = 0;
-            $seconds = 0;
-            foreach ($timed->cursor() as $row) {
-                $seconds += Carbon::parse($row->{$metric['start']})->diffInSeconds(Carbon::parse($row->{$metric['end']}));
-                $count++;
+            if ($aggregated !== null) {
+                $count = (int) $aggregated->{$key.'_count'};
+                $minutes = $count ? round((float) $aggregated->{$key.'_seconds'} / 60, 1) : null;
+            } else {
+                $count = 0;
+                $seconds = 0;
+                foreach ($timed->cursor() as $row) {
+                    $seconds += Carbon::parse($row->{$metric['start']})->diffInSeconds(Carbon::parse($row->{$metric['end']}));
+                    $count++;
+                }
+                $minutes = $count ? round($seconds / ($count * 60), 1) : null;
             }
-            $metric += ['count' => $count, 'minutes' => $count ? round($seconds / ($count * 60), 1) : null];
+            $metric += ['count' => $count, 'minutes' => $minutes];
             if ($selected === $key) {
                 $details = $timed->select(['id', 'title', $metric['start'].' as started_at', $metric['end'].' as ended_at'])
                     ->orderByDesc('id')->paginate(20)->withQueryString();

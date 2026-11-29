@@ -62,11 +62,29 @@ if (Deal::count() === 0) {
 $actor = User::whereEmail('benchmark@example.test')->sole();
 echo 'Fixture: '.Deal::count().' deals, '.DB::table('deal_activities')->count()." activities.\n";
 
+if (($argv[1] ?? null) === 'reports' && ! DB::table('sales_events')->exists()) {
+    DB::insert(<<<'SQL'
+        INSERT INTO sales_events (deal_id, action, details, created_at)
+        SELECT deals.id, events.action, '{}', deals.created_at + events.delay
+        FROM deals
+        CROSS JOIN (VALUES
+            ('proposal.created', interval '10 minutes'),
+            ('proposal.approve', interval '30 minutes'),
+            ('proposal.send', interval '60 minutes')
+        ) AS events(action, delay)
+        SQL);
+    DB::statement('ANALYZE sales_events');
+}
+
+printf("Events: %d.\n", DB::table('sales_events')->count());
 foreach ([
     'board' => [PipelineController::class, 'index', '/dashboard'],
     'tasks' => [TaskController::class, '__invoke', '/tasks?filter=overdue'],
     'reports' => [SalesReportController::class, '__invoke', '/reports'],
 ] as $label => [$controller, $method, $path]) {
+    if (isset($argv[1]) && $argv[1] !== $label) {
+        continue;
+    }
     $ms = [];
     for ($sample = 0; $sample < 22; $sample++) {
         $request = Request::create($path, 'GET', server: ['HTTP_X_INERTIA' => 'true']);
