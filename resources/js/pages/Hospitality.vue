@@ -3,7 +3,8 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import StatusPill from '@/components/StatusPill.vue';
 import { russianDate } from '@/lib/russianFormat';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { CalendarDays, ChevronRight, ClipboardList, ListChecks, Tags } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
 
 type Category = { id:number; property:string; name:string; capacity:number; available?:number; limiting_night?:string };
 type Allocation = { id:number; group_request_id:number; hotel_room_type_id:number; title:string; property:string; name:string; rooms:number; guests:number; arrival_on:string; departure_on:string; status:string; expires_at:string; deal_id:number|null; confirmed_proposal_id:number|null; deal_closed_at:string|null };
@@ -17,6 +18,12 @@ const props = defineProps<{
     rules:{hold_hours:number;handoff_task:boolean};
     runs:{id:number;action:string;reference:string;status:string;message:string|null;created_at:string}[];
 }>();
+const destinations = computed(() => [
+    { label: 'Очередь заездов', route: 'hospitality.arrivals', icon: CalendarDays, visible: true },
+    { label: 'Лист ожидания', route: 'hospitality.waitlist', icon: ClipboardList, visible: !props.lodging },
+    { label: 'Корпоративные тарифы', route: 'hospitality.rates', icon: Tags, visible: props.canManage },
+    { label: 'Сверка с ERP', route: 'hospitality.discrepancies', icon: ListChecks, visible: props.canManage },
+].filter((item) => item.visible));
 const category = useForm({property:'',name:'',capacity:1});
 const emptyPosition = () => ({category:'',rooms:1});
 const reserve = useForm({group:'',positions:[emptyPosition()],hours:props.rules.hold_hours});
@@ -71,11 +78,12 @@ function update(id:number, action:string) {
     <AppLayout :breadcrumbs="[{title:'Размещение',href:'/hospitality'}]">
         <main class="workspace mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
             <header class="moon-header"><h1 class="text-3xl font-semibold tracking-tight">Размещение</h1><p class="mt-2 text-sm text-muted-foreground">Доступность номеров, резервы и подтверждённые брони</p></header>
-            <nav class="moon-panel flex flex-wrap gap-4 p-4" aria-label="Работа с размещением">
-                <Link :href="route('hospitality.arrivals')" class="underline">Очередь заездов</Link>
-                <Link v-if="!lodging" :href="route('hospitality.waitlist')" class="underline">Лист ожидания</Link>
-                <Link v-if="canManage" :href="route('hospitality.rates')" class="underline">Корпоративные тарифы</Link>
-                <Link v-if="canManage" :href="route('hospitality.discrepancies')" class="underline">Сверка с ERP</Link>
+            <nav class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Работа с размещением">
+                <Link v-for="item in destinations" :key="item.route" :href="route(item.route)" class="moon-destination">
+                    <span class="moon-destination-icon"><component :is="item.icon" class="size-4" aria-hidden="true" /></span>
+                    <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
+                    <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>
             </nav>
             <section v-if="!lodging" class="moon-panel space-y-4 p-5">
                 <h2 class="text-lg font-semibold">Календарь фонда</h2>
@@ -152,7 +160,7 @@ function update(id:number, action:string) {
                 <ul class="divide-y">
                     <li v-for="item in allocations" :key="item.id" :id="'allocation-'+item.id" class="flex scroll-mt-4 flex-wrap items-start justify-between gap-3 py-3 text-sm">
                         <div class="min-w-0 space-y-1">
-                            <Link v-if="item.deal_id && !lodging" :href="route('deals.show',{deal:item.deal_id})" class="break-words font-semibold underline">{{ item.title }}</Link>
+                            <Link v-if="item.deal_id && !lodging" :href="route('deals.show',{deal:item.deal_id})" class="moon-text-link break-words">{{ item.title }}</Link>
                             <p v-else class="break-words font-semibold">{{ item.title }}</p>
                             <p class="text-muted-foreground">{{ item.property }} · {{ item.name }} · {{ item.rooms }} ном. · {{ russianDate(item.arrival_on) }} – {{ russianDate(item.departure_on) }}</p>
                             <p v-if="lodging" class="text-sm text-muted-foreground">Гостей в группе: {{ item.guests }}</p>
@@ -161,12 +169,13 @@ function update(id:number, action:string) {
                         <div class="flex flex-wrap items-center gap-2">
                             <StatusPill :tone="item.status === 'booked' ? 'success' : item.status === 'held' ? 'warning' : 'neutral'">{{ captions[item.status] }}</StatusPill>
                             <template v-if="allocations.find((entry) => entry.group_request_id === item.group_request_id && entry.status === item.status)?.id === item.id">
+                                <Link :href="route('hospitality.group', {group:item.group_request_id})" class="moon-action">Карточка брони</Link>
                                 <template v-if="item.status === 'held'">
                                     <button :disabled="change.processing" @click="update(item.id,'book')">Подтвердить бронь целиком</button>
                                     <button class="secondary" :disabled="change.processing" @click="update(item.id,'release')">Освободить резерв целиком</button>
                                 </template>
                                 <template v-if="item.status === 'booked'">
-                                    <Link :href="route('hospitality.guests',{allocation:item.id})" class="rounded-md border px-3 py-2 text-sm underline">Список гостей</Link>
+                                    <Link :href="route('hospitality.guests',{allocation:item.id})" class="moon-action">Список гостей</Link>
                                     <StatusPill :tone="handoffs[item.id]?.status === 'accepted' ? 'success' : handoffs[item.id]?.status === 'returned' ? 'danger' : 'info'">{{ handoffLabels[handoffs[item.id]?.status] ?? 'Ожидает приёмки' }}</StatusPill>
                                     <p v-if="handoffs[item.id]?.message" class="w-full break-words text-xs text-muted-foreground">{{ handoffs[item.id].message }}</p>
                                     <button v-if="canManage || lodging" class="secondary" @click="review(item)">Решение по приёмке</button>

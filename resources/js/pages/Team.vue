@@ -41,12 +41,12 @@ const selected = ref<Member>();
                 <p v-if="removal.errors.member" role="alert" class="text-destructive">{{ removal.errors.member }}</p>
                 <div class="flex gap-3">
                     <button class="rounded-md border px-3 py-2" :disabled="removal.processing">Подтвердить</button>
-                    <button type="button" class="underline" @click="selected = undefined">Отмена</button>
+                    <button type="button" class="moon-action" @click="selected = undefined">Отмена</button>
                 </div>
             </form>
             <nav v-if="members.prev_page_url || members.next_page_url" aria-label="Страницы сотрудников" class="flex gap-4 text-sm">
-                <Link v-if="members.prev_page_url" :href="members.prev_page_url" class="underline">Предыдущая</Link>
-                <Link v-if="members.next_page_url" :href="members.next_page_url" class="underline">Следующая</Link>
+                <Link v-if="members.prev_page_url" :href="members.prev_page_url" class="moon-action">Предыдущая</Link>
+                <Link v-if="members.next_page_url" :href="members.next_page_url" class="moon-action">Следующая</Link>
             </nav>
         </main>
     </AppLayout>

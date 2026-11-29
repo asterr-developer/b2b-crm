@@ -29,7 +29,7 @@ function submit(row: Arrival, value:string) {
         <div class="moon-page space-y-4 p-4">
             <header class="moon-header"><h1 class="text-3xl font-semibold tracking-tight">Очередь заездов</h1></header>
             <nav class="flex flex-wrap gap-3" aria-label="Период заезда">
-                <Link v-for="item in periods" :key="item.key" :href="route('hospitality.arrivals', {period:item.key})" :aria-current="period === item.key ? 'page' : undefined" :class="period === item.key ? 'font-bold underline' : 'underline'">{{ item.label }}</Link>
+                <Link v-for="item in periods" :key="item.key" :href="route('hospitality.arrivals', {period:item.key})" :aria-current="period === item.key ? 'page' : undefined" class="moon-action">{{ item.label }}</Link>
             </nav>
             <p v-if="!arrivals.data.length" class="moon-panel p-4">На этот период подтверждённых заездов нет.</p>
             <article v-for="row in arrivals.data" :key="row.id" class="moon-panel grid gap-3 p-4">
@@ -46,7 +46,8 @@ function submit(row: Arrival, value:string) {
                     <p v-if="row.notes" class="mt-2 whitespace-pre-wrap break-words text-sm">{{ row.notes }}</p>
                 </details>
                 <div class="flex flex-wrap items-center gap-3">
-                    <Link :href="route('hospitality.guests', {allocation:row.allocation})" class="underline">Список гостей</Link>
+                    <Link :href="route('hospitality.group', {group:row.id})" class="moon-action">Карточка брони</Link>
+                    <Link :href="route('hospitality.guests', {allocation:row.allocation})" class="moon-action">Список гостей</Link>
                     <button v-if="canTransfer && ['pending','changed','hotel.handoff_returned'].includes(row.state)" :disabled="decision.processing" @click="submit(row, 'transferred')">Передать в размещение</button>
                     <button v-if="canReview && row.state !== 'hotel.handoff_accepted'" :disabled="decision.processing" @click="submit(row, 'accepted')">Принять бронь</button>
                     <button v-if="canReview" type="button" class="secondary" :disabled="decision.processing" @click="selected = row.id; decision.clearErrors(); decision.decision = 'returned'; decision.reset('reason')">Вернуть на уточнение</button>
@@ -61,7 +62,7 @@ function submit(row: Arrival, value:string) {
                     <ul class="mt-2 grid gap-1 text-sm"><li v-for="(event,index) in row.history" :key="index">{{ time.format(new Date(event.at.replace(' ', 'T') + 'Z')) }} МСК · {{ labels[event.action] }} · {{ event.name ?? 'Сотрудник' }}<span v-if="event.details.reason"> · {{ event.details.reason }}</span></li></ul>
                 </details>
             </article>
-            <nav class="flex gap-4" aria-label="Страницы заездов"><Link v-if="arrivals.prev_page_url" :href="arrivals.prev_page_url" class="underline">Назад</Link><Link v-if="arrivals.next_page_url" :href="arrivals.next_page_url" class="underline">Далее</Link></nav>
+            <nav class="flex gap-4" aria-label="Страницы заездов"><Link v-if="arrivals.prev_page_url" :href="arrivals.prev_page_url" class="moon-action">Назад</Link><Link v-if="arrivals.next_page_url" :href="arrivals.next_page_url" class="moon-action">Далее</Link></nav>
         </div>
     </AppLayout>
 </template>

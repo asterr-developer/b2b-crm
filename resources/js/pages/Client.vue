@@ -20,7 +20,7 @@ const merge = useForm({ target: '', confirmed: false });
     <Head :title="company.name" />
     <AppLayout :breadcrumbs="[{ title: 'Клиенты', href: '/clients' }, { title: company.name, href: route('clients.show', { company: company.id }) }]">
         <main class="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
-            <Link :href="route('clients.index')" class="text-sm underline">Все клиенты</Link>
+            <Link :href="route('clients.index')" class="moon-action">Все клиенты</Link>
             <header class="moon-header"><h1 class="break-words text-3xl font-semibold">{{ company.name }}</h1></header>
             <p v-if="aliases.length" class="break-words text-sm text-muted-foreground">Объединённые записи — {{ aliases.join(', ') }}</p>
             <div class="grid items-start gap-4 lg:grid-cols-2">
@@ -31,8 +31,8 @@ const merge = useForm({ target: '', confirmed: false });
                         <li v-for="contact in contacts.data" :key="contact.id" class="break-words py-2">{{ contact.name }} · {{ contact.email }}</li>
                     </ul>
                     <nav v-if="contacts.prev_page_url || contacts.next_page_url" aria-label="Страницы контактов" class="flex gap-4 text-sm">
-                        <Link v-if="contacts.prev_page_url" :href="contacts.prev_page_url" class="underline">Предыдущая</Link>
-                        <Link v-if="contacts.next_page_url" :href="contacts.next_page_url" class="underline">Следующая</Link>
+                        <Link v-if="contacts.prev_page_url" :href="contacts.prev_page_url" class="moon-action">Предыдущая</Link>
+                        <Link v-if="contacts.next_page_url" :href="contacts.next_page_url" class="moon-action">Следующая</Link>
                     </nav>
                 </section>
                 <section class="space-y-2 moon-panel p-4">

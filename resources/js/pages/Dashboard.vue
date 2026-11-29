@@ -113,7 +113,7 @@ function assignDeal(deal: Deal, event: Event) {
                     <input v-model="lookup.search" type="search" placeholder="Сделка или компания" maxlength="100" class="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3 sm:w-64" />
                 </label>
                 <button class="rounded-md border px-3 py-2" :disabled="lookup.processing">Найти</button>
-                <Link v-if="search" :href="route('dashboard')" class="px-2 py-2 underline">Сбросить</Link>
+                <Link v-if="search" :href="route('dashboard')" class="moon-action">Сбросить</Link>
                 <p v-if="lookup.errors.search" role="alert" class="text-destructive">{{ lookup.errors.search }}</p>
             </form>
             <nav aria-label="Разделы продаж" class="flex flex-wrap gap-1 text-sm">

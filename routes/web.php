@@ -5,12 +5,14 @@ use App\Http\Controllers\ClientController;
 use App\Http\Controllers\CustomPipelineController;
 use App\Http\Controllers\DealController;
 use App\Http\Controllers\DealPaymentController;
+use App\Http\Controllers\GroupBookingController;
 use App\Http\Controllers\GroupRequestController;
 use App\Http\Controllers\GuestListController;
 use App\Http\Controllers\HospitalityController;
 use App\Http\Controllers\HospitalityWorkController;
 use App\Http\Controllers\InboundReplyController;
 use App\Http\Controllers\PipelineController;
+use App\Http\Controllers\ProposalReviewController;
 use App\Http\Controllers\SalesReportController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TeamController;
@@ -23,10 +25,16 @@ Route::get('/', function () {
     return Inertia::render('Welcome');
 })->name('home');
 
+Route::get('proposal-review/{proposal}', [ProposalReviewController::class, 'show'])
+    ->whereNumber('proposal')->middleware(['signed', 'throttle:60,1'])->name('proposal.review');
+Route::post('proposal-review/{proposal}', [ProposalReviewController::class, 'respond'])
+    ->whereNumber('proposal')->middleware(['signed', 'throttle:12,1']);
+
 Route::middleware([...(config('crm.require_verified_email') ? ['auth', 'verified'] : ['auth']), RestrictLodgingStaff::class])->group(function () {
     Route::get('work', [WorkController::class, 'index'])->name('work.index');
     Route::patch('work/settings', [WorkController::class, 'settings'])->name('work.settings');
     Route::post('work/{group}/contact', [WorkController::class, 'contact'])->whereNumber('group')->name('work.contact');
+    Route::get('hospitality/groups/{group}', [GroupBookingController::class, 'show'])->whereNumber('group')->name('hospitality.group');
     Route::get('hospitality', [HospitalityController::class, 'index'])->name('hospitality.index');
     Route::get('hospitality/arrivals', [HospitalityWorkController::class, 'arrivals'])->name('hospitality.arrivals');
     Route::get('hospitality/waitlist', [HospitalityWorkController::class, 'waitlist'])->name('hospitality.waitlist');

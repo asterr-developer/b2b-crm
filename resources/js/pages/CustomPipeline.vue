@@ -56,7 +56,7 @@ function move(deal: Deal, step: number) {
                     <h2 class="flex justify-between gap-2 text-sm font-semibold"><span class="break-words">{{ stage.name }}</span><span>{{ counts[index] }}</span></h2>
                     <p v-if="!deals[index]?.length" class="text-xs text-muted-foreground">Нет сделок</p>
                     <article v-for="deal in deals[index]" :key="deal.id" class="space-y-2 rounded-md border bg-card p-3 text-sm">
-                        <Link :href="route('deals.show', { deal: deal.id })" class="break-words font-medium underline">{{ deal.title }}</Link>
+                        <Link :href="route('deals.show', { deal: deal.id })" class="moon-text-link break-words">{{ deal.title }}</Link>
                         <p>{{ money.format(Number(deal.amount)) }}</p>
                         <p v-if="deal.assignee" class="text-xs text-muted-foreground">{{ deal.assignee.name }}</p>
                         <div v-if="!['won', 'lost'].includes(stage.kind)" class="flex flex-wrap gap-2 text-xs">

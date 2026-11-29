@@ -97,7 +97,7 @@ function assign(group: Group, event: Event) {
                 </div>
                 <button class="primary" :aria-expanded="shown" @click="shown = !shown">{{ shown ? 'Свернуть форму' : 'Принять заявку' }}</button>
             </header>
-            <Link v-if="focusedRequest" :href="route('group-requests.index')" class="text-sm underline">Все заявки</Link>
+            <Link v-if="focusedRequest" :href="route('group-requests.index')" class="moon-action">Все заявки</Link>
             <p v-if="success" class="rounded-lg border bg-card px-4 py-3 text-sm" role="status">{{ success }}</p>
             <section v-if="shown" class="space-y-4 rounded-xl border bg-card p-4 md:p-6">
                 <h2 class="text-lg font-semibold">Входящая заявка</h2>
@@ -154,7 +154,7 @@ function assign(group: Group, event: Event) {
                         </select>
                     </label>
                     <div class="flex flex-wrap gap-2">
-                        <Link v-if="group.deal_id" class="underline" :href="route('deals.show', { deal: group.deal_id })">Открыть сделку</Link>
+                        <Link v-if="group.deal_id" class="moon-action" :href="route('deals.show', { deal: group.deal_id })">Открыть сделку</Link>
                         <template v-else>
                             <button :aria-expanded="selected === group.id" @click="start(group)">{{ group.status === 'qualified' ? 'Уточнить данные' : 'Квалифицировать' }}</button>
                             <button v-if="group.status === 'qualified'" class="primary" :disabled="conversion.processing" @click="conversion.post(route('group-requests.convert', { group: group.id }))">Создать сделку</button>
@@ -187,8 +187,8 @@ function assign(group: Group, event: Event) {
             </ul>
             </div>
             <nav v-if="requests.prev_page_url || requests.next_page_url" aria-label="Страницы заявок" class="flex gap-4 text-sm">
-                <Link v-if="requests.prev_page_url" :href="requests.prev_page_url" class="underline">Предыдущая</Link>
-                <Link v-if="requests.next_page_url" :href="requests.next_page_url" class="underline">Следующая</Link>
+                <Link v-if="requests.prev_page_url" :href="requests.prev_page_url" class="moon-action">Предыдущая</Link>
+                <Link v-if="requests.next_page_url" :href="requests.next_page_url" class="moon-action">Следующая</Link>
             </nav>
         </main>
     </AppLayout>

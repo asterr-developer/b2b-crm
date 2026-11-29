@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { Check, ClipboardList } from 'lucide-vue-next';
+import { ArrowRight, Check, ClipboardList } from 'lucide-vue-next';
 
 type Filter = 'open' | 'overdue' | 'completed';
 type Task = {
@@ -44,14 +44,13 @@ function complete(task: Task) {
                 <Link
                     v-for="tab in tabs" :key="tab.key"
                     :href="route('tasks', { filter: tab.key })" :aria-current="filter === tab.key ? 'page' : undefined"
-                    class="rounded-md border px-3 py-2 text-sm"
-                    :class="filter === tab.key ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'"
+                    class="moon-action"
                 >{{ tab.label }}</Link>
             </nav>
-            <div v-if="!tasks.total" class="space-y-2 moon-panel p-6">
-                <ClipboardList class="size-5 text-muted-foreground" aria-hidden="true" />
-                <p class="font-medium">{{ tabs.find((tab) => tab.key === filter)?.empty }}</p>
-                <Link :href="route('dashboard')" class="text-sm underline">Открыть воронку продаж</Link>
+            <div v-if="!tasks.total" class="moon-panel grid justify-items-center gap-3 px-5 py-10 text-center sm:py-12">
+                <span class="moon-destination-icon"><ClipboardList class="size-5" aria-hidden="true" /></span>
+                <h2 class="text-base font-semibold">{{ tabs.find((tab) => tab.key === filter)?.empty }}</h2>
+                <Link :href="route('dashboard')" class="moon-action">Открыть воронку продаж <ArrowRight class="size-4" aria-hidden="true" /></Link>
             </div>
             <ul v-else class="divide-y moon-panel">
                 <li v-for="task in tasks.data" :key="task.id" class="flex flex-wrap items-start justify-between gap-4 p-4">
@@ -69,19 +68,19 @@ function complete(task: Task) {
                         <p v-else class="text-xs text-muted-foreground">Без срока</p>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                    <a v-if="task.due_at" :href="route('tasks.calendar', { task: task.id })" class="rounded-md border px-3 py-2 text-sm hover:bg-muted">Скачать в календарь</a>
+                    <a v-if="task.due_at" :href="route('tasks.calendar', { task: task.id })" class="moon-action">Скачать в календарь</a>
                     <button
                         v-if="!task.completed_at" type="button" :disabled="form.processing"
-                        class="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
+                        class="moon-action"
                         @click="complete(task)"
                     ><Check class="size-4" aria-hidden="true" /> Отметить выполненной</button>
                     </div>
                 </li>
             </ul>
             <nav v-if="tasks.last_page > 1" aria-label="Страницы задач" class="flex flex-wrap items-center gap-4 text-sm">
-                <Link v-if="tasks.prev_page_url" :href="tasks.prev_page_url" class="underline">Предыдущая</Link>
+                <Link v-if="tasks.prev_page_url" :href="tasks.prev_page_url" class="moon-action">Предыдущая</Link>
                 <span>Страница {{ tasks.current_page }} из {{ tasks.last_page }}</span>
-                <Link v-if="tasks.next_page_url" :href="tasks.next_page_url" class="underline">Следующая</Link>
+                <Link v-if="tasks.next_page_url" :href="tasks.next_page_url" class="moon-action">Следующая</Link>
             </nav>
         </main>
     </AppLayout>

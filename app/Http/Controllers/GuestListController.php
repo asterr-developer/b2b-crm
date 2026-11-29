@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\GroupRequest;
 use App\Models\SalesEvent;
 use App\Models\User;
+use App\Services\GuestWorkbook;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,21 +32,21 @@ class GuestListController extends Controller
     public function preview(Request $request, int $allocation)
     {
         [$group, $rooms, $anchor] = $this->booking($request->user(), $allocation);
-        $csv = $request->validate(['csv' => ['required', 'string', 'max:150000']])['csv'];
+        $data = $this->input($request);
 
         return response()->json([
-            'guests' => $this->parse($csv, $rooms->pluck('rooms', 'id')->all(), (int) $group->guests),
+            'guests' => $this->parse($data['csv'], $rooms->keyBy('id')->all(), $group),
             'version' => (int) DB::table('hotel_guest_lists')->where('allocation_id', $anchor)->max('version'),
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request, int $allocation)
     {
-        $data = $request->validate(['csv' => ['required', 'string', 'max:150000'], 'version' => ['required', 'integer', 'min:0']]);
+        $data = $this->input($request, true);
         $user = $request->user();
         $anchor = DB::transaction(function () use ($user, $data, $allocation) {
             [$group, $rooms, $anchor] = $this->booking($user, $allocation, true);
-            $guests = $this->parse($data['csv'], $rooms->pluck('rooms', 'id')->all(), (int) $group->guests);
+            $guests = $this->parse($data['csv'], $rooms->keyBy('id')->all(), $group);
             $latest = DB::table('hotel_guest_lists')->where('allocation_id', $anchor)->latest('version')->first();
             if ($latest && json_decode($latest->guests, true, flags: JSON_THROW_ON_ERROR) === $guests) {
                 return $anchor;
@@ -75,13 +76,33 @@ class GuestListController extends Controller
         $rooms = DB::table('hotel_allocations as allocation')->join('hotel_room_types as category', 'category.id', '=', 'allocation.hotel_room_type_id')
             ->where('allocation.group_request_id', $group->id)->where('allocation.status', 'booked')
             ->where('allocation.departure_on', '>', today()->toDateString())->orderBy('allocation.id')
-            ->get(['allocation.id', 'allocation.rooms', 'category.property', 'category.name']);
+            ->get(['allocation.id', 'allocation.rooms', 'allocation.arrival_on', 'allocation.departure_on', 'category.property', 'category.name']);
         abort_unless($rooms->contains('id', $allocation), 404);
 
         return [$group, $rooms, $rooms->last()->id];
     }
 
-    private function parse(string $csv, array $rooms, int $maximum): array
+    private function input(Request $request, bool $save = false): array
+    {
+        $data = $request->validate([
+            'csv' => ['required_without:workbook', 'nullable', 'string', 'max:150000'],
+            'workbook' => ['required_without:csv', 'nullable', 'file', 'extensions:xlsx', 'max:600'],
+            ...($save ? ['version' => ['required', 'integer', 'min:0']] : []),
+        ]);
+        if ($request->hasFile('workbook')) {
+            $data['csv'] = app(GuestWorkbook::class)->csv($request->file('workbook'));
+        }
+
+        return $data;
+    }
+
+    private function validDate(string $value): bool
+    {
+        return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $parts)
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+    }
+
+    private function parse(string $csv, array $rooms, GroupRequest $group): array
     {
         if (! mb_check_encoding($csv, 'UTF-8') || str_contains($csv, "\0")) {
             throw ValidationException::withMessages(['csv' => 'Сохраните CSV в кодировке UTF-8.']);
@@ -91,24 +112,40 @@ class GuestListController extends Controller
         fwrite($file, $csv);
         rewind($file);
         try {
-            $header = fgetcsv($file, escape: '');
-            if ($header !== ['name', 'allocation', 'room']) {
-                throw ValidationException::withMessages(['csv' => 'Первая строка должна содержать name,allocation,room.']);
+            $firstLine = fgets($file);
+            rewind($file);
+            $separator = str_contains($firstLine ?: '', ';') ? ';' : ',';
+            $header = fgetcsv($file, separator: $separator, escape: '');
+            $withDates = $header === ['name', 'allocation', 'room', 'arrival', 'departure'];
+            if (! $withDates && $header !== ['name', 'allocation', 'room']) {
+                throw ValidationException::withMessages(['csv' => 'Первая строка должна содержать name,allocation,room. При необходимости добавьте arrival,departure.']);
             }
             $guests = [];
+            $seen = [];
             $line = 1;
-            while (($row = fgetcsv($file, escape: '')) !== false) {
+            while (($row = fgetcsv($file, separator: $separator, escape: '')) !== false) {
                 $line++;
                 if ($row === [null]) {
                     continue;
                 }
-                [$name, $allocation, $room] = array_pad(array_map(fn ($column) => trim((string) $column), $row), 3, '');
-                if (count($row) !== 3 || $name === '' || mb_strlen($name) > 160 || preg_match('/[\p{Cc}\p{Cf}]/u', $name)
-                    || ! isset($rooms[$allocation]) || ! ctype_digit($room) || (int) $room < 1 || (int) $room > $rooms[$allocation]) {
+                [$name, $allocation, $room, $arrival, $departure] = array_pad(array_map(fn ($column) => trim((string) $column), $row), 5, '');
+                if (count($row) !== ($withDates ? 5 : 3) || $name === '' || mb_strlen($name) > 160 || preg_match('/[\p{Cc}\p{Cf}]/u', $name)
+                    || ! isset($rooms[$allocation]) || ! ctype_digit($room) || (int) $room < 1 || (int) $room > $rooms[$allocation]->rooms) {
                     throw ValidationException::withMessages(['csv' => 'Запись '.$line.': проверьте имя, позицию брони и номер комнаты в пределах позиции.']);
                 }
-                $guests[] = ['name' => $name, 'allocation' => (int) $allocation, 'room' => (int) $room];
-                if (count($guests) > $maximum) {
+                $position = $rooms[$allocation];
+                if ($withDates && (! $this->validDate($arrival) || ! $this->validDate($departure)
+                    || $arrival >= $departure || $arrival < $position->arrival_on || $departure > $position->departure_on)) {
+                    throw ValidationException::withMessages(['csv' => 'Запись '.$line.': даты должны входить в период забронированной позиции.']);
+                }
+                $key = mb_strtolower(preg_replace('/\s+/u', ' ', $name));
+                $key .= ':'.(int) $allocation.':'.(int) $room;
+                if (isset($seen[$key])) {
+                    throw ValidationException::withMessages(['csv' => 'Запись '.$line.': повторяет запись '.$seen[$key].'.']);
+                }
+                $seen[$key] = $line;
+                $guests[] = ['name' => $name, 'allocation' => (int) $allocation, 'room' => (int) $room, ...($withDates ? compact('arrival', 'departure') : [])];
+                if (count($guests) > (int) $group->guests) {
                     throw ValidationException::withMessages(['csv' => 'Число гостей в CSV превышает число гостей в брони.']);
                 }
             }

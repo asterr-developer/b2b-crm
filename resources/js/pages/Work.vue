@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { russianDate } from '@/lib/russianFormat';
 import AppLayout from '@/layouts/AppLayout.vue';
 import StatusPill from '@/components/StatusPill.vue';
-import { AlarmClock, BedDouble, FileCheck } from 'lucide-vue-next';
+import { AlarmClock, ArrowRight, BedDouble, FileCheck } from 'lucide-vue-next';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
@@ -13,6 +14,10 @@ const props = defineProps<{
     metrics:{total:number;contacted:number;breached:number;median:number|null;p90:number|null};
     tasks:{id:number;body:string;due_at:string|null;deal:{id:number;title:string}}[];
     approvals:{id:number;deal_id:number;title:string;version:number}[];
+    lateDeposits:{id:number;title:string;due_on:string}[];
+    depositCount:number;
+    guestListsDue:{id:number;title:string;arrival_on:string}[];
+    moreGuestLists:boolean;
     holds:{id:number;title:string;expires_at:string}[];
 }>();
 const settings = useForm({first_response_hours:props.hours});
@@ -73,7 +78,7 @@ function startContact(id:number) {
                         <li v-for="row in requests.data" :key="row.id" class="space-y-2 py-3">
                             <div class="flex flex-wrap items-start justify-between gap-2">
                                 <div class="min-w-0 space-y-1">
-                                    <Link :href="route('group-requests.index',{request:row.id})" class="break-words font-medium underline underline-offset-4">{{ row.title }}</Link>
+                                    <Link :href="route('group-requests.index',{request:row.id})" class="moon-text-link break-words">{{ row.title }}</Link>
                                     <p class="text-sm text-muted-foreground">{{ row.assignee }} · срок {{ when(row.deadline) }}</p>
                                     <p v-if="row.contacted_at" class="text-sm text-muted-foreground">Первый ответ {{ when(row.contacted_at) }}</p>
                                 </div>
@@ -87,31 +92,44 @@ function startContact(id:number) {
                                 <label class="grid gap-1 text-sm">Канал <select v-model="contact.channel" class="rounded-lg border bg-background p-2"><option value="email">Почта</option><option value="phone">Телефон</option><option value="other">Другой канал</option></select></label>
                                 <label class="grid gap-1 text-sm">Что сообщили клиенту <textarea v-model="contact.summary" class="min-h-16 rounded-lg border bg-background p-2" maxlength="500" required /></label>
                                 <p v-for="error in contact.errors" :key="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
-                                <div class="flex gap-2"><button class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" :disabled="contact.processing">Сохранить</button><button type="button" class="px-3 py-2 text-sm underline" @click="selected=null">Закрыть</button></div>
+                                <div class="flex gap-2"><button class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" :disabled="contact.processing">Сохранить</button><button type="button" class="moon-action" @click="selected=null">Закрыть</button></div>
                             </form>
                         </li>
                     </ul>
                     <nav v-if="requests.prev_page_url || requests.next_page_url" aria-label="Страницы заявок" class="flex gap-4 text-sm">
-                        <Link v-if="requests.prev_page_url" :href="requests.prev_page_url" class="underline">Назад</Link>
-                        <Link v-if="requests.next_page_url" :href="requests.next_page_url" class="underline">Далее</Link>
+                        <Link v-if="requests.prev_page_url" :href="requests.prev_page_url" class="moon-action">Назад</Link>
+                        <Link v-if="requests.next_page_url" :href="requests.next_page_url" class="moon-action">Далее</Link>
                     </nav>
                 </section>
                 <aside class="min-w-0 space-y-4">
                     <section id="approval-queue" class="moon-panel scroll-mt-4 space-y-2 p-5">
                         <h2 class="font-semibold">{{ canManage ? 'КП требуют согласования' : 'КП на согласовании' }}</h2>
                         <p v-if="!approvals.length" class="text-sm text-muted-foreground">Ожидающих предложений нет.</p>
-                        <Link v-for="entry in approvals" :key="entry.id" :href="route('deals.show',{deal:entry.deal_id})+'#proposals'" class="block break-words text-sm underline">{{ entry.title }} · КП №{{ entry.version }}</Link>
+                        <Link v-for="entry in approvals" :key="entry.id" :href="route('deals.show',{deal:entry.deal_id})+'#proposals'" class="moon-row-link">{{ entry.title }} · КП №{{ entry.version }}</Link>
                     </section>
                     <section id="expiring-holds" class="moon-panel scroll-mt-4 space-y-2 p-5">
                         <h2 class="font-semibold">Резервы истекают за 24 часа</h2>
                         <p v-if="!holds.length" class="text-sm text-muted-foreground">Срочных резервов нет.</p>
-                        <Link v-for="hold in holds" :key="hold.id" :href="route('hospitality.index')" class="block break-words text-sm underline">{{ hold.title }} · {{ when(hold.expires_at) }}</Link>
+                        <Link v-for="hold in holds" :key="hold.id" :href="route('hospitality.group', {group:hold.id})" class="moon-row-link">{{ hold.title }} · {{ when(hold.expires_at) }}</Link>
+                    </section>
+                    <section class="moon-panel space-y-2 p-5">
+                        <h2 class="font-semibold">Просроченные авансы · {{ depositCount }}</h2>
+                        <p v-if="!lateDeposits.length" class="text-sm text-muted-foreground">Просроченных авансов нет.</p>
+                        <Link v-for="row in lateDeposits" :key="row.id" :href="route('hospitality.group', {group:row.id})" class="moon-row-link">{{ row.title }} · {{ russianDate(row.due_on) }}</Link>
+                        <p v-if="depositCount > lateDeposits.length" class="text-xs text-muted-foreground">Показаны первые {{ lateDeposits.length }} по сроку оплаты.</p>
+                    </section>
+                    <section class="moon-panel space-y-2 p-5">
+                        <h2 class="font-semibold">Гости не распределены полностью</h2>
+                        <p class="text-xs text-muted-foreground">Подтверждённые заезды в ближайшие семь дней.</p>
+                        <p v-if="!guestListsDue.length" class="text-sm text-muted-foreground">Все списки готовы.</p>
+                        <Link v-for="row in guestListsDue" :key="row.id" :href="route('hospitality.group', {group:row.id})" class="moon-row-link">{{ row.title }} · {{ russianDate(row.arrival_on) }}</Link>
+                        <Link v-if="moreGuestLists" :href="route('hospitality.arrivals', {period:'week'})" class="moon-action">Все ближайшие заезды</Link>
                     </section>
                     <section class="moon-panel space-y-2 p-5">
                         <h2 class="font-semibold">Открытые задачи</h2>
                         <p v-if="!tasks.length" class="text-sm text-muted-foreground">Открытых задач нет.</p>
-                        <Link v-for="task in tasks" :key="task.id" :href="route('deals.show',{deal:task.deal.id})" class="block break-words text-sm underline">{{ task.body }}<span v-if="task.due_at"> · {{ when(task.due_at) }}</span></Link>
-                        <Link :href="route('tasks')" class="inline-block text-sm text-muted-foreground underline">Все задачи</Link>
+                        <Link v-for="task in tasks" :key="task.id" :href="route('deals.show',{deal:task.deal.id})" class="moon-row-link"><span>{{ task.body }}<span v-if="task.due_at" class="block text-xs font-normal text-muted-foreground">{{ when(task.due_at) }}</span></span></Link>
+                        <Link :href="route('tasks')" class="moon-action">Все задачи <ArrowRight class="size-4" aria-hidden="true" /></Link>
                     </section>
                     <section class="moon-panel space-y-3 p-5">
                         <h2 class="font-semibold">Результаты за 30 дней</h2>
@@ -122,10 +140,14 @@ function startContact(id:number) {
                             <dt>Медиана ответа</dt><dd>{{ duration(metrics.median) }}</dd>
                             <dt>90-й перцентиль</dt><dd>{{ duration(metrics.p90) }}</dd>
                         </dl>
-                        <form v-if="canManage" class="flex flex-wrap items-end gap-2 border-t pt-3" @submit.prevent="settings.patch(route('work.settings'),{preserveScroll:true})">
-                            <label class="grid gap-1 text-sm">Срок первого ответа, часов <input v-model="settings.first_response_hours" type="number" min="1" max="168" required class="w-24 rounded-lg border bg-background p-2" /></label>
-                            <button class="rounded-lg border px-3 py-2 text-sm" :disabled="settings.processing">Сохранить срок</button>
-                            <p v-if="settings.errors.first_response_hours" class="text-sm text-destructive" role="alert">{{ settings.errors.first_response_hours }}</p>
+                        <form v-if="canManage" class="grid gap-2 border-t pt-4" @submit.prevent="settings.patch(route('work.settings'), { preserveScroll: true })">
+                            <label for="first-response-hours" class="text-sm font-medium">Срок первого ответа, часов</label>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input id="first-response-hours" v-model="settings.first_response_hours" type="number" min="1" max="168" required class="moon-control w-24" :aria-invalid="!!settings.errors.first_response_hours" :aria-describedby="settings.errors.first_response_hours ? 'first-response-error' : undefined" />
+                                <button class="moon-action moon-action-primary" :disabled="settings.processing">{{ settings.processing ? 'Сохраняем…' : 'Сохранить срок' }}</button>
+                            </div>
+                            <p role="status" class="text-sm text-muted-foreground" v-show="settings.recentlySuccessful && !settings.isDirty">Срок сохранён</p>
+                            <p v-if="settings.errors.first_response_hours" id="first-response-error" class="text-sm text-destructive" role="alert">{{ settings.errors.first_response_hours }}</p>
                         </form>
                     </section>
                 </aside>

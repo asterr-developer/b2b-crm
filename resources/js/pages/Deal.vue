@@ -18,6 +18,7 @@ const props = defineProps<{
     activities: Activity[];
     history: { id: number; name: string | null; from_stage: string; to_stage: string; created_at: string }[];
     proposals: Proposal[];
+    proposalReviewUrl: string | null;
     payments: Record<string,{amount:string|number;due_on:string;paid_at:string|null;reference:string|null;revision:number}>;
     paymentToday: string;
     activeBookingIds: number[];
@@ -33,6 +34,17 @@ const props = defineProps<{
     companyRates: { id: number; name: string; property: string; price: string | number }[];
     stages: Record<string, string>;
 }>();
+
+const copiedReview = ref(false);
+async function copyReview() {
+    if (!props.proposalReviewUrl) return;
+    try {
+        await navigator.clipboard.writeText(props.proposalReviewUrl);
+        copiedReview.value = true;
+    } catch {
+        copiedReview.value = false;
+    }
+}
 
 const id = props.deal.id;
 const details = useForm({ amount: props.deal.amount, expected_close_on: props.deal.expected_close_on ?? '', loss_reason: props.deal.loss_reason ?? '', revision: props.deal.revision });
@@ -87,6 +99,7 @@ const eventLabels: Record<string, string> = {
     'proposal.send': 'Отправка зарегистрирована', 'proposal.answer': 'Ответ зарегистрирован',
     'proposal.reply_received': 'Получено письмо клиента',
     'proposal.decision': 'Зафиксировано решение клиента',
+    'proposal.customer_response': 'Клиент ответил по ссылке',
     'hotel.move': 'Бронь перенесена', 'hotel.cancel': 'Бронь отменена',
     'hotel.handoff_accepted': 'Бронь принята службой размещения',
     'hotel.handoff_returned': 'Бронь возвращена на уточнение',
@@ -290,8 +303,12 @@ function assign(event: Event) {
                             </form>
                             <div class="flex flex-wrap items-center gap-2">
                                 <button v-if="proposals.length > 1" type="button" class="compare-button" :aria-pressed="comparisonIds.includes(version.id)" @click="toggleComparison(version.id)">{{ comparisonIds.includes(version.id) ? 'Убрать из сравнения' : 'В сравнение' }}</button>
-                                <a :href="route('deals.proposal.pdf', { deal: id, proposal: version.id })" class="underline">Скачать PDF</a>
-                                <a v-if="['approved', 'sent', 'answered'].includes(version.status)" :href="route('deals.proposal.draft', { deal: id, proposal: version.id })" class="underline">Скачать черновик письма</a>
+                                <template v-if="version.id === proposals[0]?.id && proposalReviewUrl">
+                                    <a :href="proposalReviewUrl" target="_blank" rel="noopener noreferrer" class="moon-action">Клиентская версия</a>
+                                    <button type="button" class="underline" @click="copyReview">{{ copiedReview ? 'Ссылка скопирована' : 'Скопировать ссылку' }}</button>
+                                </template>
+                                <a :href="route('deals.proposal.pdf', { deal: id, proposal: version.id })" class="moon-action">Скачать PDF</a>
+                                <a v-if="['approved', 'sent', 'answered'].includes(version.status)" :href="route('deals.proposal.draft', { deal: id, proposal: version.id })" class="moon-action">Скачать черновик письма</a>
                                 <button v-if="!['won', 'lost'].includes(deal.stage)" :disabled="proposal.processing" @click="draftFrom(version)">Новая версия на основе этой</button>
                                 <template v-if="deal.stage !== 'lost' && (deal.stage !== 'won' || version.snapshot.booking_change) && canApprove && version.created_by !== viewerId && version.status === 'pending'">
                                     <button :disabled="status.processing" @click="updateStatus(version, 'approve')">Согласовать</button>

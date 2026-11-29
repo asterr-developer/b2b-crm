@@ -59,7 +59,7 @@ function review(id:number) {
                         <h2 class="break-words font-semibold">{{ message.subject }}</h2>
                         <p class="break-all text-sm text-muted-foreground">{{ message.sender }} · {{ message.received_at }}</p>
                     </div>
-                    <Link v-if="message.deal_id" :href="route('deals.show',{deal:message.deal_id})" class="text-sm underline">Открыть сделку</Link>
+                    <Link v-if="message.deal_id" :href="route('deals.show',{deal:message.deal_id})" class="moon-action">Открыть сделку</Link>
                     <span v-else class="moon-pill">Требует проверки</span>
                 </header>
                 <details>
@@ -77,12 +77,12 @@ function review(id:number) {
                     </label>
                     <p v-if="link.errors.proposal" class="text-sm text-destructive" role="alert">{{ link.errors.proposal }}</p>
                     <button class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" :disabled="link.processing || !link.proposal">Подтвердить связь</button>
-                    <button type="button" class="ml-2 px-3 py-2 text-sm underline" @click="selected=null">Закрыть форму</button>
+                    <button type="button" class="moon-action" @click="selected=null">Закрыть форму</button>
                 </form>
             </article>
             <nav v-if="messages.prev_page_url || messages.next_page_url" aria-label="Страницы писем" class="flex gap-4 text-sm">
-                <Link v-if="messages.prev_page_url" :href="messages.prev_page_url" class="underline">Назад</Link>
-                <Link v-if="messages.next_page_url" :href="messages.next_page_url" class="underline">Далее</Link>
+                <Link v-if="messages.prev_page_url" :href="messages.prev_page_url" class="moon-action">Назад</Link>
+                <Link v-if="messages.next_page_url" :href="messages.next_page_url" class="moon-action">Далее</Link>
             </nav>
         </main>
     </AppLayout>

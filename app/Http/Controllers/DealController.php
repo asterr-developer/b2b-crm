@@ -35,6 +35,9 @@ class DealController extends Controller
         $pipeline = $current->sales_pipeline_id === null ? null
             : SalesPipeline::where('department_id', $current->department_id)->find($current->sales_pipeline_id);
 
+        $proposals = Proposal::where('deal_id', $deal)->latest('version')->get();
+        $latestProposal = $proposals->first();
+
         return Inertia::render('Deal', [
             'estimate' => fn () => $estimates->exchange($current),
             'deal' => $current,
@@ -43,7 +46,11 @@ class DealController extends Controller
             'activities' => DealActivity::where('deal_id', $deal)->latest('id')->get(),
             'history' => DB::table('deal_transitions')->leftJoin('users', 'users.id', '=', 'deal_transitions.user_id')
                 ->where('deal_id', $deal)->latest('deal_transitions.id')->get(['deal_transitions.*', 'users.name']),
-            'proposals' => Proposal::where('deal_id', $deal)->latest('version')->get(),
+            'proposals' => $proposals,
+            'proposalReviewUrl' => $latestProposal?->status === 'sent' && $latestProposal->customer_decision === null
+                && ($current->stage !== 'lost' && ($current->stage !== 'won' || isset($latestProposal->snapshot['booking_change'])))
+                ? \Illuminate\Support\Facades\URL::temporarySignedRoute('proposal.review', now()->addDays(14), ['proposal' => $latestProposal->id])
+                : null,
             'payments' => DB::table('deal_payments')->where('deal_id', $deal)->get()->keyBy('kind'),
             'paymentToday' => today('Europe/Moscow')->toDateString(),
             'replies' => DB::table('inbound_replies as reply')->join('proposals as proposal', 'proposal.id', '=', 'reply.proposal_id')

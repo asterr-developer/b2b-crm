@@ -38,6 +38,35 @@ class HospitalityTest extends TestCase
         return $group->refresh();
     }
 
+    public function test_customer_can_respond_once_to_a_signed_proposal_version(): void
+    {
+        $manager = $this->member('manager');
+        $this->actingAs($manager);
+        $group = $this->group('CustomerReview');
+        $this->post(route('group-requests.convert', $group))->assertSessionHasNoErrors();
+        $group->refresh();
+        $proposal = Proposal::create([
+            'deal_id' => $group->deal_id, 'version' => 1, 'status' => 'sent', 'created_by' => $manager->id,
+            'snapshot' => ['title' => 'Проживание группы', 'company' => 'CustomerReview', 'items' => [],
+                'total_minor' => 120000, 'discount' => 0, 'recipient_email' => 'customer@example.test'],
+        ]);
+        $this->get(route('deals.show', $group->deal_id))->assertInertia(fn (Assert $page) => $page
+            ->where('proposalReviewUrl', fn ($url) => str_contains($url, 'signature=')));
+        auth()->forgetGuards();
+        $path = route('proposal.review', $proposal);
+        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('proposal.review', now()->addDay(), ['proposal' => $proposal->id]);
+        $this->get($path)->assertForbidden();
+        $this->get($url)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->assertInertia(fn (Assert $page) => $page
+            ->component('ProposalReview')->where('canRespond', true)->missing('proposal.recipient_email'));
+        $this->postJson($url, ['decision' => 'changes_requested'])->assertUnprocessable();
+        $reply = ['decision' => 'changes_requested', 'comment' => 'Добавьте ещё один номер'];
+        $this->post($url, $reply)->assertStatus(303);
+        $this->post($url, $reply)->assertStatus(303);
+        $this->post($url, ['decision' => 'accepted'])->assertConflict();
+        $this->assertSame('changes_requested', $proposal->refresh()->customer_decision);
+        $this->assertSame(1, DealActivity::where('automation_key', 'proposal-revise:'.$proposal->id)->count());
+        $this->assertDatabaseHas('sales_events', ['action' => 'proposal.customer_response', 'user_id' => null]);
+    }
     public function test_nightly_capacity_blocks_only_the_affected_night_and_preserves_existing_reservations(): void
     {
         $manager = $this->member('manager');
@@ -127,6 +156,12 @@ class HospitalityTest extends TestCase
         $this->patch(route('hospitality.amend', $id), ['action' => 'cancel', 'reason' => 'Нет права'])->assertForbidden();
         $this->get(route('hospitality.index'))->assertInertia(fn (Assert $page) => $page->where('lodging', true)
             ->has('categories', 0)->has('requests', 0)->has('allocations', 1));
+        $this->actingAs($other)->get(route('hospitality.group', $second))->assertNotFound();
+        DB::table('deal_payments')->insert(['deal_id' => $deal, 'kind' => 'deposit', 'amount' => 100, 'due_on' => today()->subDay()->toDateString()]);
+        $this->actingAs($manager)->get(route('work.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('guestListsDue.0.id', $second->id)->where('lateDeposits.0.id', $second->id));
+        $this->actingAs($lodging)->get(route('hospitality.group', $second))->assertInertia(fn (Assert $page) => $page
+            ->component('GroupBooking')->where('guestList.count', 0)->where('dealId', null)->has('positions'));
         $preview = route('hospitality.guests.preview', $id);
         $guestList = route('hospitality.guests', $id);
         $saveGuests = route('hospitality.guests.store', $id);
@@ -135,6 +170,25 @@ class HospitalityTest extends TestCase
         $this->postJson($preview, ['csv' => $csv])->assertNotFound();
         $this->actingAs($lodging)->postJson($preview, ['csv' => str_replace(',1', ',2', $csv)])->assertUnprocessable();
         $this->postJson($preview, ['csv' => $csv])->assertOk()->assertJsonPath('version', 0)->assertJsonPath('guests.0.name', 'Анна Тестова');
+        $this->postJson($preview, ['csv' => $csv."анна тестова,{$id},1\n"])->assertUnprocessable()->assertJsonValidationErrors('csv');
+        $dates = "name,allocation,room,arrival,departure\nАнна Тестова,{$id},1,2000-01-01,2000-01-02\n";
+        $this->postJson($preview, ['csv' => $dates])->assertUnprocessable()->assertJsonValidationErrors('csv');
+        $archive = tempnam(sys_get_temp_dir(), 'crm-guests');
+        try {
+            $zip = new \ZipArchive;
+            $this->assertTrue($zip->open($archive, \ZipArchive::OVERWRITE));
+            $zip->addFromString('xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Гости" sheetId="1" r:id="rId1"/></sheets></workbook>');
+            $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+            $zip->addFromString('xl/worksheets/sheet1.xml', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                .'<row r="1"><c r="A1" t="inlineStr"><is><t>name</t></is></c><c r="B1" t="inlineStr"><is><t>allocation</t></is></c><c r="C1" t="inlineStr"><is><t>room</t></is></c></row>'
+                .'<row r="2"><c r="A2" t="inlineStr"><is><t>Анна Тестова</t></is></c><c r="B2"><v>'.$id.'</v></c><c r="C2"><v>1</v></c></row></sheetData></worksheet>');
+            $zip->close();
+            $workbook = new \Illuminate\Http\UploadedFile($archive, 'guests.xlsx', test: true);
+            $this->post($preview, ['workbook' => $workbook], ['Accept' => 'application/json'])
+                ->assertOk()->assertJsonPath('guests.0.name', 'Анна Тестова');
+        } finally {
+            unlink($archive);
+        }
         $this->assertDatabaseCount('hotel_guest_lists', 0);
         $this->post($saveGuests, ['csv' => $csv, 'version' => 0])->assertRedirect($guestList);
         $this->post($saveGuests, ['csv' => $csv, 'version' => 0])->assertRedirect($guestList);

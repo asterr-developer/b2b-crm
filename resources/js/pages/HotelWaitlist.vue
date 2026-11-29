@@ -29,7 +29,7 @@ function update(id:number, action:string) {
                 <div><h2 class="font-semibold">{{ row.title }}</h2><p class="text-sm text-muted-foreground">{{ russianDate(row.arrival_on) }} - {{ russianDate(row.departure_on) }} · {{ row.category }} · номеров {{ row.rooms }}</p><p v-if="row.notified_at" class="text-sm">Задача менеджеру создана</p></div>
                 <div class="flex flex-wrap gap-2"><button :disabled="change.processing" @click="update(row.id,'reserve')">Проверить и резервировать</button><button class="secondary" :disabled="change.processing" @click="update(row.id,'cancel')">Снять с ожидания</button></div>
             </article>
-            <nav class="flex gap-4" aria-label="Страницы листа ожидания"><Link v-if="entries.prev_page_url" :href="entries.prev_page_url" class="underline">Назад</Link><Link v-if="entries.next_page_url" :href="entries.next_page_url" class="underline">Далее</Link></nav>
+            <nav class="flex gap-4" aria-label="Страницы листа ожидания"><Link v-if="entries.prev_page_url" :href="entries.prev_page_url" class="moon-action">Назад</Link><Link v-if="entries.next_page_url" :href="entries.next_page_url" class="moon-action">Далее</Link></nav>
         </div>
     </AppLayout>
 </template>

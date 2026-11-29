@@ -32,12 +32,12 @@ function submit(mode: 'preview' | 'apply') {
         <main class="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
             <header class="moon-header flex flex-wrap items-center justify-between gap-3">
                 <h1 class="text-3xl font-semibold tracking-tight">Клиенты</h1>
-                <Link :href="route('group-requests.index')" class="text-sm underline">Заявки на размещение</Link>
+                <Link :href="route('group-requests.index')" class="moon-action">Заявки на размещение</Link>
             </header>
             <form class="moon-toolbar flex flex-wrap items-end gap-2 text-sm" @submit.prevent="lookup.get(route('clients.index'))">
                 <label class="grid gap-1">Компания <input v-model="lookup.search" type="search" maxlength="100" class="rounded-md border bg-background px-3 py-2" /></label>
                 <button class="rounded-md border px-3 py-2" :disabled="lookup.processing">Найти</button>
-                <Link v-if="search" :href="route('clients.index')" class="py-2 underline">Сбросить</Link>
+                <Link v-if="search" :href="route('clients.index')" class="moon-action">Сбросить</Link>
                 <p v-if="lookup.errors.search" class="text-destructive" role="alert">{{ lookup.errors.search }}</p>
             </form>
 
@@ -74,8 +74,8 @@ function submit(mode: 'preview' | 'apply') {
             </ul>
             </div>
             <nav v-if="companies.prev_page_url || companies.next_page_url" aria-label="Страницы компаний" class="flex gap-4 text-sm">
-                <Link v-if="companies.prev_page_url" :href="companies.prev_page_url" class="underline">Предыдущая</Link>
-                <Link v-if="companies.next_page_url" :href="companies.next_page_url" class="underline">Следующая</Link>
+                <Link v-if="companies.prev_page_url" :href="companies.prev_page_url" class="moon-action">Предыдущая</Link>
+                <Link v-if="companies.next_page_url" :href="companies.next_page_url" class="moon-action">Следующая</Link>
             </nav>
         </main>
     </AppLayout>

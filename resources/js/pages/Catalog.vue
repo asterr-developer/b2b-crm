@@ -36,8 +36,8 @@ function edit(item: Item) {
                 </li>
             </ul>
             <nav v-if="items.prev_page_url || items.next_page_url" aria-label="Страницы каталога" class="flex gap-4 text-sm">
-                <Link v-if="items.prev_page_url" :href="items.prev_page_url" class="underline">Предыдущая</Link>
-                <Link v-if="items.next_page_url" :href="items.next_page_url" class="underline">Следующая</Link>
+                <Link v-if="items.prev_page_url" :href="items.prev_page_url" class="moon-action">Предыдущая</Link>
+                <Link v-if="items.next_page_url" :href="items.next_page_url" class="moon-action">Следующая</Link>
             </nav>
         </main>
     </AppLayout>

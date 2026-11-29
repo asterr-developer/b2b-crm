@@ -30,7 +30,7 @@ function decide(row:Row) {
                 </form>
                 <button v-else class="secondary justify-self-start" :disabled="decision.processing" @click="active=row.id;decision.reset();decision.clearErrors()">Зафиксировать решение</button>
             </article>
-            <nav class="flex gap-4" aria-label="Страницы расхождений"><Link v-if="discrepancies.prev_page_url" :href="discrepancies.prev_page_url" class="underline">Назад</Link><Link v-if="discrepancies.next_page_url" :href="discrepancies.next_page_url" class="underline">Далее</Link></nav>
+            <nav class="flex gap-4" aria-label="Страницы расхождений"><Link v-if="discrepancies.prev_page_url" :href="discrepancies.prev_page_url" class="moon-action">Назад</Link><Link v-if="discrepancies.next_page_url" :href="discrepancies.next_page_url" class="moon-action">Далее</Link></nav>
         </div>
     </AppLayout>
 </template>

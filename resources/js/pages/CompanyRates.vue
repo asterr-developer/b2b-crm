@@ -26,7 +26,7 @@ const rubles = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'});
                 <div><h2 class="font-semibold">{{ row.company }} · {{ row.property }} · {{ row.category }}</h2><p class="text-sm text-muted-foreground">{{ russianDate(row.starts_on) }} - {{ russianDate(row.ends_on) }}</p></div>
                 <strong>{{ rubles.format(Number(row.price)) }} за ночь</strong>
             </article>
-            <nav class="flex gap-4" aria-label="Страницы тарифов"><Link v-if="rates.prev_page_url" :href="rates.prev_page_url" class="underline">Назад</Link><Link v-if="rates.next_page_url" :href="rates.next_page_url" class="underline">Далее</Link></nav>
+            <nav class="flex gap-4" aria-label="Страницы тарифов"><Link v-if="rates.prev_page_url" :href="rates.prev_page_url" class="moon-action">Назад</Link><Link v-if="rates.next_page_url" :href="rates.next_page_url" class="moon-action">Далее</Link></nav>
         </div>
     </AppLayout>
 </template>

@@ -65,6 +65,22 @@ class WorkController extends Controller
             ->selectRaw('request.id, request.title, MIN(allocation.expires_at) as expires_at')
             ->groupBy('request.id', 'request.title')->orderBy('expires_at');
 
+        $groups = GroupRequest::visibleTo($user);
+        $deposit = DB::table('deal_payments as p')->join('group_requests as g', 'g.deal_id', '=', 'p.deal_id')
+            ->join('deals as d', 'd.id', '=', 'g.deal_id')
+            ->whereIn('g.id', (clone $groups)->select('id'))->where('d.stage', '!=', 'lost')
+            ->where('p.kind', 'deposit')->whereNull('p.paid_at')->where('p.due_on', '<', $now->toDateString())
+            ->where(fn ($query) => $query->whereNull('g.departure_on')->orWhere('g.departure_on', '>', $now->toDateString()))
+            ->orderBy('p.due_on')->orderBy('g.id');
+        $anchor = DB::table('hotel_allocations')->whereColumn('group_request_id', 'group_requests.id')
+            ->where('status', 'booked')->where('departure_on', '>', $now->toDateString())->selectRaw('MAX(id)');
+        $list = DB::table('hotel_guest_lists')->where('allocation_id', '=', $anchor)->latest('version')->limit(1)->select('guests');
+        $arrivals = (clone $groups)->whereBetween('arrival_on', [$now->toDateString(), $now->copy()->addDays(6)->toDateString()])
+            ->whereNotNull('guests')->where('guests', '>', 0)->where($anchor, '>', 0)
+            ->select(['id', 'title', 'arrival_on', 'guests'])->selectSub($list, 'guest_list')
+            ->orderBy('arrival_on')->orderBy('id')->cursor()
+            ->filter(fn ($row) => count(json_decode($row->guest_list ?? '[]', true, flags: JSON_THROW_ON_ERROR)) < $row->guests)
+            ->take(9)->map(fn ($row) => ['id' => $row->id, 'title' => $row->title, 'arrival_on' => $row->arrival_on])->values()->all();
         return Inertia::render('Work', [
             'requests' => $rows, 'filter' => $filter, 'hours' => $hours,
             'waiting' => (clone $waiting)->count(), 'late' => (clone $waiting)->where('requests.created_at', '<', $cutoff)->count(),
@@ -74,6 +90,10 @@ class WorkController extends Controller
             'approvalCount' => (clone $approvals)->reorder()->count(),
             'holdCount' => DB::query()->fromSub((clone $holds)->reorder(), 'group_holds')->count(),
             'approvals' => $approvals->limit(8)->get(['proposals.id', 'proposals.deal_id', 'proposals.version', 'deals.title']),
+            'depositCount' => (clone $deposit)->reorder()->count(),
+            'lateDeposits' => $deposit->limit(8)->get(['g.id', 'g.title', 'p.due_on']),
+            'guestListsDue' => array_slice($arrivals, 0, 8),
+            'moreGuestLists' => count($arrivals) > 8,
             'holds' => $holds->limit(8)->get(), 'canManage' => $user->leadsSalesDepartment(),
         ]);
     }
