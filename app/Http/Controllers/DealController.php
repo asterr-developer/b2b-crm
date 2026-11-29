@@ -60,6 +60,7 @@ class DealController extends Controller
                 : [],
             'catalog' => $current->department_id === null ? [] : CatalogItem::where('department_id', $current->department_id)
                 ->orderBy('name')->limit(50)->get(['id', 'name', 'price']),
+            'companyRates' => $this->companyRates($current, $group)->get(['rate.id', 'rate.price', 'room.name', 'room.property']),
             'stages' => PipelineController::stageLabels($request->user()),
             'groupRequest' => $group,
             'activeBookingIds' => $booking->pluck('id'),
@@ -171,10 +172,11 @@ class DealController extends Controller
     {
         $data = $request->validate([
             'items' => ['required', 'array', 'list', 'min:1', 'max:50'],
-            'items.*' => ['required', 'array:name,quantity,price'],
+            'items.*' => ['required', 'array:name,quantity,price,rate_id'],
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:10000'],
             'items.*.price' => ['required', 'decimal:0,2', 'min:0.01', 'max:99999999.99'],
+            'items.*.rate_id' => ['nullable', 'integer', 'min:1'],
             'discount' => ['required', 'integer', 'between:0,100'],
         ]);
 
@@ -188,8 +190,22 @@ class DealController extends Controller
                 ->whereIn('proposal_id', Proposal::where('deal_id', $deal)->select('id'))->exists()) {
                 throw ValidationException::withMessages(['items' => 'Дождитесь завершения отправки текущей версии.']);
             }
+            $rateIds = array_filter(array_column($data['items'], 'rate_id'));
+            $group = $rateIds ? GroupRequest::where('deal_id', $deal)->first() : null;
+            $rates = $rateIds ? $this->companyRates($current, $group)->whereIn('rate.id', $rateIds)
+                ->get(['rate.id', 'rate.price', 'room.name', 'room.property'])->keyBy('id') : collect();
             $subtotal = 0;
             foreach ($data['items'] as &$item) {
+                $rate = $item['rate_id'] ?? null;
+                if ($rate !== null) {
+                    $matched = $rates->get($rate);
+                    if (!$matched || bccomp((string) $matched->price, (string) $item['price'], 2) !== 0) {
+                        throw ValidationException::withMessages(['items' => 'Корпоративный тариф изменился или недоступен. Обновите страницу и выберите его заново.']);
+                    }
+                    $item['name'] = $matched->property.' · '.$matched->name;
+                } else {
+                    unset($item['rate_id']);
+                }
                 $item['price_minor'] = (int) bcmul((string) $item['price'], '100');
                 unset($item['price']);
                 $subtotal += $item['price_minor'] * $item['quantity'];
@@ -215,6 +231,17 @@ class DealController extends Controller
         });
 
         return to_route('deals.show', $deal);
+    }
+
+    private function companyRates(Deal $deal, ?GroupRequest $group)
+    {
+        return DB::table('company_room_rates as rate')->join('hotel_room_types as room', 'room.id', '=', 'rate.hotel_room_type_id')
+            ->where('room.department_id', $deal->department_id)->where('rate.company_id', $deal->contact->company_id)
+            ->when($group?->arrival_on && $group?->departure_on, fn ($query) => $query
+                ->where('rate.starts_on', '<=', $group->arrival_on)
+                ->where('rate.ends_on', '>=', \Carbon\CarbonImmutable::parse($group->departure_on)->subDay()->toDateString()),
+                fn ($query) => $query->whereRaw('1 = 0'))
+            ->orderBy('room.name')->orderBy('rate.id');
     }
 
     public function proposalStatus(Request $request, int $deal, int $proposal): RedirectResponse

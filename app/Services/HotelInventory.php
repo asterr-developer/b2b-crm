@@ -277,22 +277,35 @@ class HotelInventory
         return $categories;
     }
 
-    public function handoff(User $actor, int $allocationId, string $decision, ?string $reason): void
+    public function handoff(User $actor, int $allocationId, string $decision, ?string $reason, ?string $expected = null): void
     {
-        abort_unless($actor->leadsSalesDepartment() || $actor->worksInLodging(), 403);
-        DB::transaction(function () use ($actor, $allocationId, $decision, $reason) {
+        abort_unless($decision === 'transferred'
+            ? $actor->department_id !== null && ! $actor->worksInLodging()
+            : $actor->leadsSalesDepartment() || $actor->worksInLodging(), 403);
+        DB::transaction(function () use ($actor, $allocationId, $decision, $reason, $expected) {
             $allocation = DB::table('hotel_allocations')->find($allocationId);
             abort_unless($allocation, 404);
-            $group = GroupRequest::where('department_id', $actor->department_id)->lockForUpdate()->findOrFail($allocation->group_request_id);
+            $groups = $decision === 'transferred' ? GroupRequest::visibleTo($actor) : GroupRequest::where('department_id', $actor->department_id);
+            $group = $groups->lockForUpdate()->findOrFail($allocation->group_request_id);
             $deal = $group->deal_id ? Deal::where('department_id', $actor->department_id)->lockForUpdate()->findOrFail($group->deal_id) : null;
             $booking = DB::table('hotel_allocations')->where('group_request_id', $group->id)->where('status', 'booked');
             if (! $deal || ! (clone $booking)->where('id', $allocationId)->exists()) {
                 throw ValidationException::withMessages(['decision' => 'Бронь уже изменилась. Обновите страницу.']);
             }
             $reference = (string) (clone $booking)->max('id');
-            $prior = DB::table('hospitality_runs')->where('department_id', $group->department_id)
-                ->where('action', 'hotel.handoff_review')->where('reference', $reference)->latest('id')->first();
-            if ($prior && $prior->status === $decision && $prior->message === $reason) {
+            $positions = (clone $booking)->orderBy('id')->get();
+            $plan = DB::table('deal_payments')->where('deal_id', $deal->id)->orderBy('kind')->get();
+            $snapshot = self::handoffSnapshot($positions, $plan, $group);
+            $context = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
+            if ($expected !== null && $expected !== $context) {
+                throw ValidationException::withMessages(['decision' => 'Условия брони изменились. Проверьте их перед подтверждением.']);
+            }
+            $prior = SalesEvent::where('group_request_id', $group->id)
+                ->whereIn('action', ['hotel.handoff_transferred', 'hotel.handoff_accepted', 'hotel.handoff_returned'])
+                ->latest('id')->first();
+            if (($prior?->details['context'] ?? null) === $context
+                && ($prior->action === 'hotel.handoff_'.$decision || ($decision === 'transferred' && $prior->action === 'hotel.handoff_accepted'))
+                && ($prior->details['reason'] ?? null) === $reason) {
                 return;
             }
             $taskKey = 'hotel-handoff:'.$booking->min('id');
@@ -300,13 +313,25 @@ class HotelInventory
                 DealActivity::where('automation_key', $taskKey)->whereNull('completed_at')->update(['completed_at' => now()]);
             } else {
                 DealActivity::updateOrCreate(['automation_key' => $taskKey], [
-                    'deal_id' => $deal->id, 'kind' => 'task', 'body' => 'Уточнить данные брони после возврата службой размещения',
+                    'deal_id' => $deal->id, 'kind' => 'task',
+                    'body' => $decision === 'transferred' ? 'Принять бронь в работу' : 'Уточнить данные брони после возврата службой размещения',
                     'due_at' => now(), 'completed_at' => null,
                 ]);
             }
             $this->log($group->department_id, 'hotel.handoff_review', $reference, $decision, $reason);
-            SalesEvent::record($actor, 'hotel.handoff_'.$decision, ['allocation_id' => (int) $reference, 'reason' => $reason], $deal->id, $group->id);
+            SalesEvent::record($actor, 'hotel.handoff_'.$decision, [
+                'allocation_id' => (int) $reference, 'reason' => $reason, 'context' => $context, 'snapshot' => $snapshot,
+            ], $deal->id, $group->id);
         }, 5);
+    }
+
+    public static function handoffSnapshot($positions, $plan, object $group): array
+    {
+        return [
+            'dates' => [$group->arrival_on, $group->departure_on, (int) $group->guests],
+            'rooms' => $positions->map(fn ($row) => [(int) $row->id, (int) $row->rooms, (int) $row->hotel_room_type_id, (int) $row->confirmed_proposal_id])->values()->all(),
+            'payments' => $plan->map(fn ($row) => [$row->kind, bcadd((string) $row->amount, '0', 2), $row->due_on, (int) $row->revision])->values()->all(),
+        ];
     }
 
     private function checkCapacity($categories, array $positions, string $arrival, string $departure, array $excluded = []): void

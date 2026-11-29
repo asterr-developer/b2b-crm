@@ -175,12 +175,15 @@ class HospitalityController extends Controller
     public function handoff(Request $request, int $allocation, HotelInventory $inventory)
     {
         $data = $request->validate([
-            'decision' => ['required', Rule::in(['accepted', 'returned'])],
+            'decision' => ['required', Rule::in(['transferred', 'accepted', 'returned'])],
             'reason' => ['exclude_unless:decision,returned', 'required', 'string', 'max:255'],
+            'context' => ['nullable', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'arrivals' => ['sometimes', 'boolean'],
+            'period' => ['nullable', 'in:today,tomorrow,week'],
         ]);
-        $inventory->handoff($request->user(), $allocation, $data['decision'], $data['reason'] ?? null);
+        $inventory->handoff($request->user(), $allocation, $data['decision'], $data['reason'] ?? null, $data['context'] ?? null);
 
-        return to_route('hospitality.index');
+        return !empty($data['arrivals']) ? to_route('hospitality.arrivals', ['period' => $data['period'] ?? 'week']) : to_route('hospitality.index');
     }
 
     public function suggestions(Request $request, IntakeSuggestions $suggestions)

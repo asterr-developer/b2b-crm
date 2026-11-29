@@ -13,7 +13,7 @@ class RestrictLodgingStaff
             if ($request->routeIs('dashboard')) {
                 return to_route('hospitality.index');
             }
-            abort_unless($request->routeIs('hospitality.index', 'hospitality.handoff', 'hospitality.guests', 'hospitality.guests.*'), 403);
+            abort_unless($request->routeIs('hospitality.index', 'hospitality.arrivals', 'hospitality.handoff', 'hospitality.guests', 'hospitality.guests.*'), 403);
         }
 
         return $next($request);

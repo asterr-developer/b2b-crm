@@ -71,6 +71,12 @@ function update(id:number, action:string) {
     <AppLayout :breadcrumbs="[{title:'Размещение',href:'/hospitality'}]">
         <main class="workspace mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
             <header class="moon-header"><h1 class="text-3xl font-semibold tracking-tight">Размещение</h1><p class="mt-2 text-sm text-muted-foreground">Доступность номеров, резервы и подтверждённые брони</p></header>
+            <nav class="moon-panel flex flex-wrap gap-4 p-4" aria-label="Работа с размещением">
+                <Link :href="route('hospitality.arrivals')" class="underline">Очередь заездов</Link>
+                <Link v-if="!lodging" :href="route('hospitality.waitlist')" class="underline">Лист ожидания</Link>
+                <Link v-if="canManage" :href="route('hospitality.rates')" class="underline">Корпоративные тарифы</Link>
+                <Link v-if="canManage" :href="route('hospitality.discrepancies')" class="underline">Сверка с ERP</Link>
+            </nav>
             <section v-if="!lodging" class="moon-panel space-y-4 p-5">
                 <h2 class="text-lg font-semibold">Календарь фонда</h2>
                 <form class="flex flex-wrap items-end gap-3" @submit.prevent="availability.get(route('hospitality.index'),{preserveScroll:true})">

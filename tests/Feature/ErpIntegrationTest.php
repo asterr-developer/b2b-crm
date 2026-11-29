@@ -65,6 +65,7 @@ class ErpIntegrationTest extends TestCase
         $submit($receipt, $token)->assertUnauthorized();
         $submit($receipt, $secret, 301)->assertUnauthorized();
         $submit([...$receipt, 'amount' => '3000.01'], $secret)->assertConflict();
+        $submit([...$receipt, 'amount' => '3000.01'], $secret)->assertConflict();
         $submit([...$receipt, 'revision' => 2], $secret)->assertConflict();
         $other = DB::table('departments')->insertGetId(['name' => 'Other']);
         config(['crm.erp.department_id' => $other]);
@@ -74,6 +75,15 @@ class ErpIntegrationTest extends TestCase
         $submit($receipt, $secret)->assertOk()->assertJsonPath('applied', true);
         $submit($receipt, $secret)->assertOk()->assertJsonPath('applied', false);
         $submit([...$receipt, 'reference' => 'ERP-18'], $secret)->assertConflict();
+        $this->assertDatabaseCount('erp_payment_discrepancies', 3);
+        $this->get(route('hospitality.discrepancies'))->assertForbidden();
+        $lead = User::factory()->create();
+        $this->artisan('crm:team-member', ['email' => $lead->email, 'department' => 'ERP Test', 'role' => 'lead'])->assertSuccessful();
+        $this->actingAs($lead->refresh())->get(route('hospitality.discrepancies'))->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->component('PaymentDiscrepancies')->has('discrepancies.data', 3));
+        $entry = DB::table('erp_payment_discrepancies')->min('id');
+        $this->patch(route('hospitality.discrepancies.resolve', $entry), ['resolution' => 'Сумма сверена'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('erp_payment_discrepancies', ['id' => $entry, 'resolution' => 'Сумма сверена', 'resolved_by' => $lead->id]);
         $this->assertNotNull(DealActivity::sole()->completed_at);
         $this->assertSame('erp', SalesEvent::where('action', 'payment.paid')->sole()->details['source']);
         DB::table('hotel_allocations')->where('id', $allocation)->update(['status' => 'cancelled']);

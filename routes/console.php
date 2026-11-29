@@ -8,6 +8,7 @@ use App\Jobs\CreateProposalReminders;
 use App\Models\User;
 use App\Services\SalesForecast;
 use App\Services\HotelInventory;
+use App\Services\HotelWaitlist;
 use App\Services\ProposalDelivery;
 use App\Services\ProposalPdf;
 use Illuminate\Foundation\Inspiring;
@@ -18,11 +19,16 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::job(new CreateProposalReminders, 'default', 'redis')->hourly();
 Schedule::command('crm:capture-forecast')->dailyAt('00:15');
 Schedule::command('crm:expire-reserves')->everyMinute()->withoutOverlapping();
+Schedule::command('crm:check-waitlist')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('crm:deliver-proposals')->everyMinute()->withoutOverlapping(15);
 
 Artisan::command('crm:expire-reserves', function (HotelInventory $inventory): void {
     $inventory->expire();
 })->purpose('Освободить просроченные резервы размещения');
+
+Artisan::command('crm:check-waitlist', function (HotelWaitlist $waitlist): void {
+    $this->info('Создано задач: '.$waitlist->notifyAvailable());
+})->purpose('Проверить свободные номера для листа ожидания');
 
 Artisan::command('crm:deliver-proposals', function (ProposalDelivery $delivery, ProposalPdf $pdf, HotelInventory $journal): void {
     $delivery->drain($pdf, $journal);

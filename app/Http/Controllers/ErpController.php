@@ -79,15 +79,35 @@ class ErpController extends Controller
             $record = Deal::where('department_id', $department)->lockForUpdate()->findOrFail($deal);
             $payment = DB::table('deal_payments')->where('deal_id', $deal)->where('kind', $kind)->first();
             abort_unless($payment, 404);
-            abort_unless(bccomp((string) $payment->amount, $data['amount'], 2) === 0, 409);
-            if ($payment->paid_at && $payment->reference === $data['reference']) {
+            $amountMatches = bccomp((string) $payment->amount, $data['amount'], 2) === 0;
+            if ($amountMatches && $payment->paid_at && $payment->reference === $data['reference']) {
                 return false;
             }
-            abort_if($record->stage === 'lost' || $payment->paid_at || (int) $payment->revision !== (int) $data['revision'], 409);
+            $reasons = array_values(array_filter([
+                $amountMatches ? null : 'Сумма отличается',
+                (int) $payment->revision === (int) $data['revision'] ? null : 'Ревизия отличается',
+                $payment->paid_at ? 'Платёж уже зарегистрирован под другим номером' : null,
+                $record->stage === 'lost' ? 'Сделка закрыта как проигранная' : null,
+            ]));
+            if ($reasons) {
+                $details = [
+                    'reasons' => $reasons, 'received_amount' => $data['amount'],
+                    'expected_amount' => bcadd((string) $payment->amount, '0', 2),
+                    'received_revision' => (int) $data['revision'], 'expected_revision' => (int) $payment->revision,
+                    'reference' => $data['reference'], 'expected_reference' => $payment->reference,
+                ];
+                DB::table('erp_payment_discrepancies')->insertOrIgnore([
+                    'department_id' => $department, 'deal_id' => $deal, 'kind' => $kind,
+                    'fingerprint' => hash('sha256', json_encode([$deal, $kind, $details], JSON_THROW_ON_ERROR)),
+                    'details' => json_encode($details, JSON_THROW_ON_ERROR), 'created_at' => now(),
+                ]);
+                return null;
+            }
             $receipts->record($deal, $kind, $payment, $data['reference']);
 
             return true;
         }, 5);
+        abort_if($applied === null, 409);
 
         return response()->json(['paid' => true, 'applied' => $applied])->header('Cache-Control', 'private, no-store');
     }

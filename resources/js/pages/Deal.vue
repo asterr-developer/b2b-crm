@@ -30,6 +30,7 @@ const props = defineProps<{
     viewerId: number;
     assignees: { id: number; name: string }[];
     catalog: { id: number; name: string; price: string }[];
+    companyRates: { id: number; name: string; property: string; price: string | number }[];
     stages: Record<string, string>;
 }>();
 
@@ -39,7 +40,7 @@ const contact = useForm({ name: '', email: '', role: '' });
 const activity = useForm({ kind: 'note', body: '', due_at: '' });
 const task = useForm({});
 const estimateForm = useForm<{ estimate?: string }>({});
-const proposal = useForm({ items: [{ name: '', quantity: '1', price: '' }], discount: 0 });
+const proposal = useForm({ items: [{ name: '', quantity: '1', price: '' }] as { name: string; quantity: string; price: string; rate_id?: number }[], discount: 0 });
 const delivery = useForm<{ retry: boolean; delivery?: string }>({ retry: false });
 const deliveryLabels: Record<string, string> = {
     queued: 'В очереди', sending: 'Отправляется', sent: 'Принято почтовым транспортом',
@@ -153,6 +154,15 @@ function addCatalogItem(event: Event) {
     select.value = '';
 }
 
+function addCompanyRate(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const rate = props.companyRates.find((entry) => String(entry.id) === select.value);
+    if (!rate || proposal.items.length >= 50) return;
+    if (proposal.items.length === 1 && !proposal.items[0].name && !proposal.items[0].price) proposal.items.pop();
+    proposal.items.push({ name: rate.property + ' · ' + rate.name, quantity: '1', price: Number(rate.price).toFixed(2), rate_id: rate.id });
+    select.value = '';
+}
+
 function assign(event: Event) {
     const select = event.target as HTMLSelectElement;
     assignment.assignee_id = Number(select.value);
@@ -222,10 +232,16 @@ function assign(event: Event) {
                                 <option v-for="item in catalog" :key="item.id" :value="item.id">{{ item.name }} · {{ money.format(Number(item.price)) }}</option>
                             </select>
                         </label>
+                        <label v-if="companyRates.length">Корпоративный тариф за ночь
+                            <select value="" @change="addCompanyRate">
+                                <option value="">Выберите категорию</option>
+                                <option v-for="rate in companyRates" :key="rate.id" :value="rate.id">{{ rate.property }} · {{ rate.name }} · {{ money.format(Number(rate.price)) }}</option>
+                            </select>
+                        </label>
                         <div v-for="(item, index) in proposal.items" :key="index" class="grid items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">
                             <label>Позиция <input v-model="item.name" required /></label>
                             <label>Количество <input v-model="item.quantity" type="number" min="1" required /></label>
-                            <label>Цена, ₽ <input v-model="item.price" inputmode="decimal" required /></label>
+                            <label>Цена, ₽ <input v-model="item.price" inputmode="decimal" :readonly="Boolean(item.rate_id)" required /><small v-if="item.rate_id">Корпоративный тариф</small></label>
                             <button v-if="proposal.items.length > 1" type="button" @click="proposal.items.splice(index, 1)">Убрать</button>
                         </div>
                         <label>Скидка, % <input v-model="proposal.discount" type="number" min="0" max="100" required /></label>

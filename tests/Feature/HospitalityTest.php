@@ -115,6 +115,11 @@ class HospitalityTest extends TestCase
         $this->assertSame(1, DealActivity::where('automation_key', 'hotel-handoff:'.$id)->count());
         $handoff = route('hospitality.handoff', $id);
         $this->patch($handoff, ['decision' => 'accepted'])->assertForbidden();
+        $this->get(route('hospitality.arrivals', ['period' => 'week']))
+            ->assertInertia(fn (Assert $page) => $page->component('Arrivals')->where('arrivals.data.0.state', 'pending')
+                ->where('arrivals.data.0.issues.0', 'Нет списка гостей'));
+        $this->patch($handoff, ['decision' => 'transferred', 'arrivals' => true])->assertRedirect(route('hospitality.arrivals', ['period' => 'week']));
+        $this->actingAs($other)->patch($handoff, ['decision' => 'transferred'])->assertNotFound();
         $lodging = $this->member('lodging');
         $this->actingAs($lodging)->get(route('dashboard'))->assertRedirect(route('hospitality.index'));
         $this->get(route('deals.show', $deal))->assertForbidden();
@@ -148,9 +153,69 @@ class HospitalityTest extends TestCase
         $this->patch($handoff, ['decision' => 'accepted'])->assertSessionHasNoErrors();
         $this->assertNotNull(DealActivity::where('automation_key', 'hotel-handoff:'.$id)->sole()->completed_at);
         $this->assertSame(1, DB::table('sales_events')->where('action', 'hotel.handoff_accepted')->count());
+        $acceptedContext = DB::table('sales_events')->where('action', 'hotel.handoff_accepted')->value('details');
+        $second->update(['guests' => 3]);
+        $this->get(route('hospitality.arrivals'))->assertInertia(fn (Assert $page) => $page
+            ->where('arrivals.data.0.state', 'changed')->where('arrivals.data.0.changes.0', 'Даты или число гостей'));
+        $this->patch($handoff, ['decision' => 'accepted', 'context' => json_decode($acceptedContext, true)['context']])->assertSessionHasErrors('decision');
+        $second->update(['guests' => 2]);
         $this->actingAs($manager);
         $this->patch($move, ['stage' => 'won', 'revision' => 3])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('deals', ['id' => $deal, 'stage' => 'won']);
+    }
+
+    public function test_waitlist_creates_one_task_and_rechecks_inventory_before_reserving(): void
+    {
+        $lead = $this->member('lead');
+        $manager = $this->member('manager');
+        $this->actingAs($lead)->post(route('hospitality.category'), ['property' => 'Demo', 'name' => 'Twin', 'capacity' => 1])->assertRedirect();
+        $category = DB::table('hotel_room_types')->value('id');
+        $this->actingAs($manager);
+        $first = $this->group('Alpha');
+        $second = $this->group('Beta');
+        $this->post(route('group-requests.convert', $second))->assertSessionHasNoErrors();
+        $data = ['group' => $second->id, 'category' => $category, 'rooms' => 1];
+        $this->post(route('hospitality.reserve'), [...$data, 'group' => $first->id, 'hours' => 1])->assertSessionHasNoErrors();
+        $this->post(route('hospitality.waitlist.store'), $data)->assertSessionHasNoErrors();
+        $this->post(route('hospitality.waitlist.store'), $data)->assertSessionHasNoErrors();
+        $entry = DB::table('hotel_waitlist')->sole();
+        $this->get(route('hospitality.waitlist'))->assertInertia(fn (Assert $page) => $page->component('HotelWaitlist')->has('entries.data', 1));
+        $this->artisan('crm:check-waitlist')->assertSuccessful();
+        $this->assertNull(DB::table('hotel_waitlist')->value('notified_at'));
+        $reserve = route('hospitality.waitlist.change', $entry->id);
+        $this->patch($reserve, ['action' => 'reserve'])->assertSessionHasErrors('rooms');
+        $this->travel(61)->minutes();
+        $this->artisan('crm:check-waitlist')->assertSuccessful();
+        $this->artisan('crm:check-waitlist')->assertSuccessful();
+        $this->assertSame(1, DealActivity::where('automation_key', 'hotel-waitlist:'.$entry->id)->count());
+        $this->patch($reserve, ['action' => 'reserve'])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('hotel_waitlist', 0);
+        $this->assertDatabaseHas('hotel_allocations', ['group_request_id' => $second->id, 'status' => 'held']);
+        $this->assertNotNull(DealActivity::where('automation_key', 'hotel-waitlist:'.$entry->id)->sole()->completed_at);
+    }
+
+    public function test_company_rate_is_scoped_and_price_stays_in_issued_version(): void
+    {
+        $lead = $this->member('lead');
+        $manager = $this->member('manager');
+        $this->actingAs($manager);
+        $group = $this->group('Alpha');
+        $this->post(route('group-requests.convert', $group))->assertSessionHasNoErrors();
+        $deal = $group->refresh()->deal_id;
+        $this->actingAs($lead)->post(route('hospitality.category'), ['property' => 'Demo', 'name' => 'Twin', 'capacity' => 1])->assertRedirect();
+        $rate = ['company_id' => $group->company_id, 'hotel_room_type_id' => DB::table('hotel_room_types')->value('id'),
+            'starts_on' => $group->arrival_on, 'ends_on' => $group->departure_on, 'price' => '1200.50'];
+        $this->post(route('hospitality.rates.store'), $rate)->assertSessionHasNoErrors();
+        $this->get(route('hospitality.rates'))->assertInertia(fn (Assert $page) => $page->component('CompanyRates')->has('rates.data', 1));
+        $this->post(route('hospitality.rates.store'), [...$rate, 'ends_on' => today()->addDays(8)->toDateString()])->assertSessionHasErrors('starts_on');
+        $id = DB::table('company_room_rates')->value('id');
+        $this->actingAs($manager)->get(route('deals.show', $deal))
+            ->assertInertia(fn (Assert $page) => $page->where('companyRates.0.id', $id));
+        $proposal = ['discount' => 0, 'items' => [['name' => 'Twin', 'quantity' => 2, 'price' => '1200.50', 'rate_id' => $id]]];
+        $this->post(route('deals.proposal', $deal), $proposal)->assertSessionHasNoErrors();
+        $this->actingAs($lead)->post(route('hospitality.rates.store'), [...$rate, 'price' => '1500.00'])->assertSessionHasNoErrors();
+        $this->assertSame(120050, Proposal::sole()->snapshot['items'][0]['price_minor']);
+        $this->actingAs($manager)->post(route('deals.proposal', $deal), $proposal)->assertSessionHasErrors('items');
     }
 
     public function test_outbox_recovers_unconfirmed_attempt_and_sends_one_pdf_to_test_transport(): void
