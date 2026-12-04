@@ -5,9 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Deal;
 use App\Models\DealActivity;
 use App\Services\SalesForecast;
+use DateTimeImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -88,8 +88,11 @@ class SalesReportController extends Controller
             } else {
                 $count = 0;
                 $seconds = 0;
-                foreach ($timed->cursor() as $row) {
-                    $seconds += Carbon::parse($row->{$metric['start']})->diffInSeconds(Carbon::parse($row->{$metric['end']}));
+                foreach ((clone $timed)->select($metric['start'], $metric['end'])->cursor() as $row) {
+                    $start = new DateTimeImmutable($row->{$metric['start']});
+                    $end = new DateTimeImmutable($row->{$metric['end']});
+                    $seconds += $end->getTimestamp() - $start->getTimestamp();
+                    $seconds += ((int) $end->format('u') - (int) $start->format('u')) / 1_000_000;
                     $count++;
                 }
                 $minutes = $count ? round($seconds / ($count * 60), 1) : null;

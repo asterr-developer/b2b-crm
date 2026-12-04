@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\GroupRequest;
 use App\Models\Proposal;
 use App\Models\SalesEvent;
+use DateTimeImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -32,12 +33,24 @@ class WorkController extends Controller
             ->select('requests.*', 'users.name as assignee');
         $waiting = (clone $queue)->whereNull('contacted_at')->where(fn ($query) => $query->whereNull('requests.deal_id')
             ->orWhereNotIn('requests.deal_id', (clone $deals)->whereNotNull('closed_at')->select('id')));
+        $recentSince = $now->copy()->subDays(30);
+        $waitingCounts = (clone $waiting)->select([])
+            ->selectRaw('COUNT(*) AS waiting_count, COUNT(CASE WHEN requests.created_at < ? THEN 1 END) AS late_count, COUNT(CASE WHEN requests.created_at >= ? AND requests.created_at < ? THEN 1 END) AS recent_late_count', [$cutoff, $recentSince, $cutoff])
+            ->first();
+        $waitingCount = (int) $waitingCounts->waiting_count;
+        $lateCount = (int) $waitingCounts->late_count;
+
         $filtered = match ($filter) {
             'contacted' => (clone $queue)->whereNotNull('contacted_at')->orderByDesc('contacted_at'),
             'late' => (clone $waiting)->where('requests.created_at', '<', $cutoff)->orderBy('requests.created_at'),
             default => (clone $waiting)->orderBy('requests.created_at'),
         };
-        $rows = $filtered->orderBy('requests.id')->paginate(20)->withQueryString()->through(function ($row) use ($hours, $now) {
+        $queueTotal = match ($filter) {
+            'waiting' => $waitingCount,
+            'late' => $lateCount,
+            default => null,
+        };
+        $rows = $filtered->orderBy('requests.id')->paginate(20, total: $queueTotal)->withQueryString()->through(function ($row) use ($hours, $now) {
             $deadline = Carbon::parse($row->created_at)->addHours($hours);
             $row->deadline = $deadline->toISOString();
             $row->late = ($row->contacted_at ? Carbon::parse($row->contacted_at) : $now)->gt($deadline);
@@ -45,14 +58,22 @@ class WorkController extends Controller
 
             return $row;
         });
-        $recent = (clone $queue)->where('requests.created_at', '>=', $now->copy()->subDays(30));
-        $durations = (clone $recent)->whereNotNull('contacted_at')->select('requests.created_at', 'contacted_at')->cursor()
-            ->map(fn ($row) => max(0, Carbon::parse($row->created_at)->diffInMinutes(Carbon::parse($row->contacted_at))))->sort()->values();
-        $durations = $durations->collect();
-        $count = $durations->count();
-        $breached = $durations->filter(fn ($minutes) => $minutes > $hours * 60)->count()
-            + (clone $waiting)->where('requests.created_at', '>=', $now->copy()->subDays(30))
-                ->where('requests.created_at', '<', $cutoff)->count();
+        $recent = (clone $queue)->where('requests.created_at', '>=', $recentSince);
+        $durations = [];
+        $breached = (int) $waitingCounts->recent_late_count;
+        foreach ((clone $recent)->whereNotNull('contacted_at')->select('requests.created_at', 'contacted_at')->cursor() as $row) {
+            $start = new DateTimeImmutable($row->created_at);
+            $end = new DateTimeImmutable($row->contacted_at);
+            $seconds = ($end->getTimestamp() - $start->getTimestamp()) + ((int) $end->format('u') - (int) $start->format('u')) / 1_000_000;
+            $minutes = max(0, $seconds / 60);
+            $durations[] = $minutes;
+            $breached += (int) ($minutes > $hours * 60);
+        }
+        sort($durations, SORT_NUMERIC);
+        $count = count($durations);
+        $middle = intdiv($count, 2);
+        $median = $count === 0 ? null : ($durations[intdiv($count - 1, 2)] + $durations[$middle]) / 2;
+
         $tasks = DealActivity::whereIn('deal_id', (clone $deals)->select('id'))->where('kind', 'task')->whereNull('completed_at')
             ->with('deal:id,title')->orderByRaw('CASE WHEN due_at IS NULL THEN 1 ELSE 0 END')->orderBy('due_at')->orderBy('id')->limit(8)->get();
         $approvals = Proposal::query()->join('deals', 'deals.id', '=', 'proposals.deal_id')
@@ -83,9 +104,9 @@ class WorkController extends Controller
             ->take(9)->map(fn ($row) => ['id' => $row->id, 'title' => $row->title, 'arrival_on' => $row->arrival_on])->values()->all();
         return Inertia::render('Work', [
             'requests' => $rows, 'filter' => $filter, 'hours' => $hours,
-            'waiting' => (clone $waiting)->count(), 'late' => (clone $waiting)->where('requests.created_at', '<', $cutoff)->count(),
+            'waiting' => $waitingCount, 'late' => $lateCount,
             'metrics' => ['total' => $recent->count(), 'contacted' => $count, 'breached' => $breached,
-                'median' => $durations->median(), 'p90' => $count ? $durations[(int) ceil($count * .9) - 1] : null],
+                'median' => $median, 'p90' => $count ? $durations[(int) ceil($count * .9) - 1] : null],
             'tasks' => $tasks,
             'approvalCount' => (clone $approvals)->reorder()->count(),
             'holdCount' => DB::query()->fromSub((clone $holds)->reorder(), 'group_holds')->count(),

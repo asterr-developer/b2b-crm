@@ -33,16 +33,16 @@ class GroupRequestTest extends TestCase
         ])->assertSessionHasNoErrors();
         $group = GroupRequest::sole();
         $this->get(route('work.index'))->assertInertia(fn (Assert $page) => $page->component('Work')
-            ->where('waiting', 1)->where('late', 0)->where('hours', 1));
+            ->where('waiting', 1)->where('late', 0)->where('hours', 1)->where('requests.total', 1));
         $this->travel(90)->minutes();
         $this->actingAs($colleague)->get(route('work.index', ['filter' => 'late']))
-            ->assertInertia(fn (Assert $page) => $page->where('late', 0)->has('requests.data', 0));
+            ->assertInertia(fn (Assert $page) => $page->where('late', 0)->where('requests.total', 0)->has('requests.data', 0));
         $contact = route('work.contact', $group);
         $data = ['channel' => 'phone', 'summary' => 'Уточнили дату заезда'];
         $this->post($contact, $data)->assertNotFound();
         $this->actingAs($lead)->get(route('work.index', ['filter' => 'late']))
             ->assertInertia(fn (Assert $page) => $page->where('late', 1)->where('metrics.breached', 1)
-                ->where('requests.data.0.id', $group->id));
+                ->where('requests.data.0.id', $group->id)->where('requests.total', 1));
         $this->actingAs($manager)->post($contact, ['channel' => 'phone'])->assertSessionHasErrors('summary');
         $this->post($contact, $data)->assertSessionHasNoErrors();
         $this->post($contact, [...$data, 'summary' => 'Повтор'])->assertSessionHasNoErrors();
@@ -51,7 +51,7 @@ class GroupRequestTest extends TestCase
         $this->assertSame($data, $event->details);
         $this->get(route('work.index', ['filter' => 'contacted']))->assertInertia(fn (Assert $page) => $page
             ->where('waiting', 0)->where('late', 0)->where('metrics.contacted', 1)->where('metrics.breached', 1)
-            ->where('metrics.median', 90)->where('metrics.p90', 90)->where('requests.data.0.late', true));
+            ->where('metrics.median', 90)->where('metrics.p90', 90)->where('requests.total', 1)->where('requests.data.0.late', true));
     }
 
     public function test_intake_reuses_team_client_and_converts_only_once(): void
