@@ -157,7 +157,8 @@ class HospitalityTest extends TestCase
         $this->get(route('hospitality.index'))->assertInertia(fn (Assert $page) => $page->where('lodging', true)
             ->has('categories', 0)->has('requests', 0)->has('allocations', 1));
         $this->actingAs($other)->get(route('hospitality.group', $second))->assertNotFound();
-        DB::table('deal_payments')->insert(['deal_id' => $deal, 'kind' => 'deposit', 'amount' => 100, 'due_on' => today()->subDay()->toDateString()]);
+        $this->travelTo(today('UTC')->setTime(21, 30));
+        DB::table('deal_payments')->insert(['deal_id' => $deal, 'kind' => 'deposit', 'amount' => 100, 'due_on' => today('UTC')->toDateString()]);
         $this->actingAs($manager)->get(route('work.index'))->assertInertia(fn (Assert $page) => $page
             ->where('guestListsDue.0.id', $second->id)->where('lateDeposits.0.id', $second->id));
         $this->actingAs($lodging)->get(route('hospitality.group', $second))->assertInertia(fn (Assert $page) => $page
@@ -338,6 +339,14 @@ class HospitalityTest extends TestCase
         $id = (clone $allocations)->max('id');
         $this->patch(route('hospitality.allocation', $id), ['action' => 'book'])->assertSessionHasNoErrors();
         $this->assertSame(2, (clone $allocations)->where('status', 'booked')->count());
+        $firstPosition = (clone $allocations)->where('hotel_room_type_id', $categories['Twin'])->value('id');
+        $csv = "name,allocation,room
+Анна Тестова,{$firstPosition},1
+";
+        $this->post(route('hospitality.guests.store', $firstPosition), ['csv' => $csv, 'version' => 0])->assertSessionHasNoErrors();
+        $this->get(route('hospitality.arrivals'))->assertInertia(fn (Assert $page) => $page
+            ->where('arrivals.data.0.allocation', $id)->where('arrivals.data.0.issues', fn ($issues) => ! collect($issues)->contains('Нет списка гостей')));
+        DB::table('deal_payments')->insert(['deal_id' => $deal, 'kind' => 'deposit', 'amount' => 80, 'due_on' => $group->arrival_on]);
         $this->patch(route('deals.update', $deal), ['amount' => '100', 'revision' => 0])->assertSessionHasNoErrors();
         $moveStage = route('deals.move', $deal);
         $this->patch($moveStage, ['stage' => 'qualified', 'revision' => 1])->assertSessionHasNoErrors();
@@ -379,6 +388,15 @@ class HospitalityTest extends TestCase
         $this->assertSame(2, (clone $allocations)->where('status', 'replaced')->count());
         $replacement = (clone $allocations)->where('status', 'booked')->sole();
         $this->assertSame($arrival, $replacement->arrival_on);
+        $this->get(route('hospitality.guests', $replacement->id))->assertInertia(fn (Assert $page) => $page
+            ->where('guests.0.name', 'Анна Тестова')->where('guests.0.allocation', $replacement->id));
+        $this->get(route('hospitality.group', $group))->assertInertia(fn (Assert $page) => $page
+            ->where('archivedGuestLists.0.allocation', $id));
+        $this->get(route('hospitality.guests', $id))->assertInertia(fn (Assert $page) => $page
+            ->where('archived', true)->where('guests.0.allocation', $firstPosition));
+        $this->postJson(route('hospitality.guests.preview', $id), ['csv' => $csv])->assertNotFound();
+        $this->assertDatabaseHas('deal_payments', ['deal_id' => $deal, 'kind' => 'deposit', 'amount' => 80]);
+        $this->assertStringContainsString('сверить график платежей', DealActivity::where('automation_key', 'hotel-handoff:'.$replacement->id)->sole()->body);
         $this->assertEquals($revised->id, $replacement->confirmed_proposal_id);
         $this->assertDatabaseHas('deals', ['id' => $deal, 'amount' => 450.25, 'stage' => 'won']);
         $this->patch($path, $move)->assertSessionHasErrors('action');

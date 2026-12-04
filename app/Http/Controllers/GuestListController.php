@@ -15,7 +15,7 @@ class GuestListController extends Controller
 {
     public function show(Request $request, int $allocation)
     {
-        [$group, $rooms, $anchor] = $this->booking($request->user(), $allocation);
+        [$group, $rooms, $anchor, $archived] = $this->booking($request->user(), $allocation, history: true);
         $versions = DB::table('hotel_guest_lists as lists')->leftJoin('users', 'users.id', '=', 'lists.created_by')
             ->where('lists.allocation_id', $anchor)->orderByDesc('lists.version')->get(['version', 'lists.created_at', 'users.name']);
         $version = $request->validate(['version' => ['nullable', 'integer', 'min:1']])['version'] ?? $versions->first()?->version;
@@ -23,7 +23,8 @@ class GuestListController extends Controller
         abort_if($version !== null && ! $current, 404);
 
         return Inertia::render('GuestList', [
-            'booking' => ['id' => $anchor, 'title' => $group->title, 'guests' => $group->guests, 'arrival_on' => $group->arrival_on, 'departure_on' => $group->departure_on],
+            'booking' => ['id' => $anchor, 'title' => $group->title, 'guests' => $group->guests, 'arrival_on' => $archived->arrival_on ?? $group->arrival_on, 'departure_on' => $archived->departure_on ?? $group->departure_on],
+            'archived' => $archived !== null,
             'rooms' => $rooms, 'versions' => $versions, 'selectedVersion' => $current?->version,
             'guests' => $current ? json_decode($current->guests, true, flags: JSON_THROW_ON_ERROR) : [],
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
@@ -67,19 +68,30 @@ class GuestListController extends Controller
         return to_route('hospitality.guests', $anchor);
     }
 
-    private function booking(User $user, int $allocation, bool $lock = false): array
+    private function booking(User $user, int $allocation, bool $lock = false, bool $history = false): array
     {
         $row = DB::table('hotel_allocations')->find($allocation);
         abort_unless($row, 404);
         $allowed = $user->worksInLodging() ? GroupRequest::where('department_id', $user->department_id) : GroupRequest::visibleTo($user);
         $group = $allowed->when($lock, fn ($query) => $query->lockForUpdate())->findOrFail($row->group_request_id);
         $rooms = DB::table('hotel_allocations as allocation')->join('hotel_room_types as category', 'category.id', '=', 'allocation.hotel_room_type_id')
-            ->where('allocation.group_request_id', $group->id)->where('allocation.status', 'booked')
-            ->where('allocation.departure_on', '>', today()->toDateString())->orderBy('allocation.id')
-            ->get(['allocation.id', 'allocation.rooms', 'allocation.arrival_on', 'allocation.departure_on', 'category.property', 'category.name']);
-        abort_unless($rooms->contains('id', $allocation), 404);
+            ->where('allocation.group_request_id', $group->id)->orderBy('allocation.id')
+            ->select('allocation.id', 'allocation.rooms', 'allocation.arrival_on', 'allocation.departure_on', 'category.property', 'category.name');
+        if ($history && in_array($row->status, ['replaced', 'cancelled'], true)
+            && DB::table('hotel_guest_lists')->where('allocation_id', $allocation)->exists()) {
+            $archivedRooms = $rooms->where('allocation.status', $row->status)
+                ->where('allocation.confirmed_proposal_id', $row->confirmed_proposal_id)
+                ->where('allocation.arrival_on', $row->arrival_on)
+                ->where('allocation.departure_on', $row->departure_on)->get();
 
-        return [$group, $rooms, $rooms->last()->id];
+            return [$group, $archivedRooms, $allocation, $row];
+        }
+
+        $activeRooms = $rooms->where('allocation.status', 'booked')
+            ->where('allocation.departure_on', '>', today('Europe/Moscow')->toDateString())->get();
+        abort_unless($activeRooms->contains('id', $allocation), 404);
+
+        return [$group, $activeRooms, $activeRooms->last()->id, null];
     }
 
     private function input(Request $request, bool $save = false): array

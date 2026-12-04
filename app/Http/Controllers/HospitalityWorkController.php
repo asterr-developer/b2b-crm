@@ -41,7 +41,7 @@ class HospitalityWorkController extends Controller
             ->whereIn('a.group_request_id', $ids)->where('a.status', 'booked')->orderBy('a.id')
             ->get(['a.id', 'a.group_request_id', 'a.rooms', 'a.hotel_room_type_id', 'a.confirmed_proposal_id', 'room.name', 'room.property'])
             ->groupBy('group_request_id');
-        $anchors = $bookings->map(fn ($positions) => $positions->first()->id);
+        $anchors = $bookings->map(fn ($positions) => $positions->last()->id);
         $guests = DB::table('hotel_guest_lists')->whereIn('allocation_id', $anchors->values())
             ->select('allocation_id')->selectRaw('MAX(version) as version')->groupBy('allocation_id')->pluck('version', 'allocation_id');
         $payments = DB::table('deal_payments')->whereIn('deal_id', $deals)->orderBy('kind')
@@ -109,7 +109,7 @@ class HospitalityWorkController extends Controller
                 ->whereIn('g.id', (clone $visible)->select('id'))->latest('w.id')->paginate(25, [
                     'w.id', 'w.rooms', 'w.notified_at', 'g.title', 'g.arrival_on', 'g.departure_on', 'r.name as category',
                 ]),
-            'requests' => $visible->whereNotNull('deal_id')->where('arrival_on', '>=', today()->toDateString())
+            'requests' => $visible->whereNotNull('deal_id')->where('arrival_on', '>=', today('Europe/Moscow')->toDateString())
                 ->orderBy('arrival_on')->limit(100)->get(['id', 'title', 'arrival_on']),
             'categories' => DB::table('hotel_room_types')->where('department_id', $user->department_id)->orderBy('name')->get(['id', 'name', 'property']),
         ]);

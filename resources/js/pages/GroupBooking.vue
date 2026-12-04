@@ -32,6 +32,7 @@ const props = defineProps<{
     }[];
     payments: { kind: string; amount: string | number; due_on: string; paid_at: string | null }[];
     guestList: { allocation: number; count: number } | null;
+    archivedGuestLists: { allocation: number; arrival_on: string; departure_on: string }[];
     handoff: { action: string; created_at: string; name: string | null }[];
 }>();
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
@@ -111,6 +112,16 @@ const issues = computed(() =>
                         >
                     </p>
                     <p v-else class="text-sm text-muted-foreground">Список гостей доступен после подтверждения брони.</p>
+                    <details v-if="archivedGuestLists.length" class="text-sm">
+                        <summary class="cursor-pointer">Прежние списки гостей</summary>
+                        <ul class="mt-2 space-y-2">
+                            <li v-for="list in archivedGuestLists" :key="list.allocation">
+                                <Link :href="route('hospitality.guests', { allocation: list.allocation })" class="underline">
+                                    {{ russianDate(list.arrival_on) }} - {{ russianDate(list.departure_on) }}
+                                </Link>
+                            </li>
+                        </ul>
+                    </details>
                     <ul v-if="payments.length" class="divide-y border-t text-sm">
                         <li v-for="payment in payments" :key="payment.kind" class="flex flex-wrap justify-between gap-2 py-2">
                             <span>{{ payment.kind === 'deposit' ? 'Аванс' : 'Остаток' }} · {{ money.format(Number(payment.amount)) }}</span>

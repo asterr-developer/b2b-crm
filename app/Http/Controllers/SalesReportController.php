@@ -23,8 +23,8 @@ class SalesReportController extends Controller
             'metric' => ['nullable', Rule::in(['response', 'client_reply', 'approval', 'overdue', 'lost'])],
         ]);
         $visible = Deal::visibleTo($request->user());
-        $visible->when($period['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from));
-        $visible->when($period['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to));
+        $visible->when($period['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', $from.' 00:00:00'));
+        $visible->when($period['to'] ?? null, fn ($query, $to) => $query->where('created_at', '<', (new DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d 00:00:00')));
         $overdue = DealActivity::query()->whereIn('deal_id', (clone $visible)->select('id'))
             ->where('kind', 'task')->whereNull('completed_at')->where('due_at', '<', now());
         $transitions = DB::table('deal_transitions')

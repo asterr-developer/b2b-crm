@@ -10,6 +10,7 @@ use App\Models\Proposal;
 use App\Models\SalesEvent;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +25,14 @@ class HotelInventory
 
     public function calendar(object $category, string $arrival, string $departure, array $excluded = []): array
     {
+        if (DB::getDriverName() === 'pgsql') {
+            $excludedIds = '{'.implode(',', array_map(intval(...), $excluded)).'}';
+            $rows = DB::select('SELECT * FROM crm_room_calendar(?, ?, ?, ?, ?) ORDER BY night',
+                [$category->id, $arrival, $departure, now(), $excludedIds]);
+
+            return array_map(fn ($row) => (array) $row, $rows);
+        }
+
         $active = DB::table('hotel_allocations')->where('hotel_room_type_id', $category->id)
             ->whereNotIn('id', $excluded)->where('arrival_on', '<', $departure)->where('departure_on', '>', $arrival)
             ->where(fn ($query) => $query->where('status', 'booked')->orWhere(fn ($hold) => $hold
@@ -80,7 +89,7 @@ class HotelInventory
             if ($group->deal_id && Deal::whereKey($group->deal_id)->lockForUpdate()->firstOrFail()->closed_at) {
                 throw ValidationException::withMessages(['rooms' => 'Сделка по заявке уже закрыта.']);
             }
-            if (! $group->arrival_on || ! $group->departure_on || $group->arrival_on < today()->toDateString()
+            if (! $group->arrival_on || ! $group->departure_on || $group->arrival_on < today('Europe/Moscow')->toDateString()
                 || CarbonImmutable::parse($group->arrival_on)->diffInDays($group->departure_on) > 366) {
                 throw ValidationException::withMessages(['rooms' => 'Уточните даты проживания. Резерв доступен для будущего проживания до 366 ночей.']);
             }
@@ -163,7 +172,7 @@ class HotelInventory
                 && in_array($id, $terms['booking_ids'])) {
                 return;
             }
-            if (! in_array($id, $ids) || $booked->first()->arrival_on < today()->toDateString()) {
+            if (! in_array($id, $ids) || $booked->first()->arrival_on < today('Europe/Moscow')->toDateString()) {
                 throw ValidationException::withMessages(['action' => 'Бронь уже изменена или проживание началось. Обновите страницу.']);
             }
             if ($data['action'] === 'propose' || $data['action'] === 'move') {
@@ -181,7 +190,7 @@ class HotelInventory
                 if (! $terms || $terms['booking_ids'] !== array_map('intval', $ids) || $proposal->customer_decision !== 'accepted') {
                     throw ValidationException::withMessages(['action' => 'Нужно согласие клиента на актуальное КП по переносу этой брони.']);
                 }
-                if ($terms['arrival_on'] < today()->toDateString()) {
+                if ($terms['arrival_on'] < today('Europe/Moscow')->toDateString()) {
                     throw ValidationException::withMessages(['action' => 'Новая дата заезда уже прошла.']);
                 }
                 $data = [...$terms, 'action' => 'move'];
@@ -202,18 +211,29 @@ class HotelInventory
             DB::table('hotel_allocations')->whereIn('id', $ids)->update(['status' => $move ? 'replaced' : 'cancelled']);
             $replacement = $move ? $this->allocate($group, $positions, $data['arrival_on'], $data['departure_on'], 'booked', now()) : [];
             $previousAmount = $deal->amount;
+            $review = [];
             if ($move) {
                 DB::table('hotel_allocations')->whereIn('id', $replacement)->update(['confirmed_proposal_id' => $proposal->id]);
                 $group->update(['arrival_on' => $data['arrival_on'], 'departure_on' => $data['departure_on'], 'guests' => $data['guests']]);
-                $deal->increment('revision', 1, ['amount' => bcdiv((string) $proposal->snapshot['total_minor'], '100', 2)]);
+                $total = bcdiv((string) $proposal->snapshot['total_minor'], '100', 2);
+                $deal->increment('revision', 1, ['amount' => $total]);
+                if ($this->carryGuestList($user, $booked, $replacement, $data)) {
+                    $review[] = 'проверить гостей, которых нельзя перенести в новые номера или даты';
+                }
+                if (bccomp((string) $previousAmount, $total, 2) !== 0
+                    && DB::table('deal_payments')->where('deal_id', $deal->id)->exists()) {
+                    $review[] = 'сверить график платежей с новой суммой сделки';
+                }
             }
             DealActivity::whereIn('automation_key', array_map(fn ($old) => 'hotel-handoff:'.$old, $ids))
                 ->whereNull('completed_at')->update(['completed_at' => now()]);
-            if (self::rules($group->department_id)['handoff_task']) {
+            if (self::rules($group->department_id)['handoff_task'] || $review !== []) {
                 DealActivity::create([
                     'deal_id' => $deal->id, 'kind' => 'task', 'due_at' => now(),
                     'automation_key' => $move ? 'hotel-handoff:'.$replacement[0] : 'hotel-amend:'.$ids[0],
-                    'body' => $move ? 'Передать службе размещения новые даты и состав брони' : 'Сообщить службе размещения об отмене брони',
+                    'body' => $move
+                        ? implode('. ', ['Передать службе размещения новые даты и состав брони', ...$review])
+                        : 'Сообщить службе размещения об отмене брони',
                 ]);
             }
             SalesEvent::record($user, 'hotel.'.$data['action'], [
@@ -224,6 +244,40 @@ class HotelInventory
             ], $deal->id, $group->id);
             $this->log($group->department_id, 'hotel.'.$data['action'], (string) $id, 'done');
         }, 5);
+    }
+
+    private function carryGuestList(User $user, Collection $booked, array $replacement, array $terms): bool
+    {
+        $latest = DB::table('hotel_guest_lists')->where('allocation_id', $booked->max('id'))
+            ->latest('version')->first();
+        if (! $latest) {
+            return false;
+        }
+
+        $oldPositions = $booked->keyBy('id');
+        $newPositions = DB::table('hotel_allocations')->whereIn('id', $replacement)->get()->keyBy('hotel_room_type_id');
+        $previousGuests = json_decode($latest->guests, true, flags: JSON_THROW_ON_ERROR);
+        $carried = [];
+        foreach ($previousGuests as $guest) {
+            $old = $oldPositions->get($guest['allocation']);
+            $new = $old ? $newPositions->get($old->hotel_room_type_id) : null;
+            if (! $new || $guest['room'] > $new->rooms || count($carried) >= (int) $terms['guests']
+                || (isset($guest['arrival'], $guest['departure'])
+                    && ($guest['arrival'] < $new->arrival_on || $guest['departure'] > $new->departure_on))) {
+                continue;
+            }
+
+            $carried[] = [...$guest, 'allocation' => (int) $new->id];
+        }
+        if ($carried !== []) {
+            DB::table('hotel_guest_lists')->insert([
+                'allocation_id' => max($replacement), 'version' => 1,
+                'guests' => json_encode($carried, JSON_THROW_ON_ERROR),
+                'created_by' => $user->id, 'created_at' => now(),
+            ]);
+        }
+
+        return count($carried) !== count($previousGuests);
     }
 
     private function proposeMove(User $user, GroupRequest $group, Deal $deal, array $ids, array $existing, ?Proposal $latest, array $data): void

@@ -10,8 +10,14 @@ return new class extends Migration
     public function up(): void
     {
         if (DB::getDriverName() === 'pgsql') {
+            $invalid = DB::table('pg_catalog.pg_index')->whereRaw('indexrelid = to_regclass(?)', ['activities_open_due_index'])
+                ->whereRaw('NOT indisvalid')->exists();
+            if ($invalid) {
+                DB::statement('DROP INDEX CONCURRENTLY IF EXISTS activities_open_due_index');
+            }
+
             DB::statement("
-                CREATE INDEX CONCURRENTLY activities_open_due_index
+                CREATE INDEX CONCURRENTLY IF NOT EXISTS activities_open_due_index
                 ON deal_activities (due_at, id DESC) INCLUDE (deal_id)
                 WHERE kind = 'task' AND completed_at IS NULL
             ");

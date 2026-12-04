@@ -11,6 +11,7 @@ const props = defineProps<{
     guests:Guest[];
     versions:{version:number;created_at:string;name:string|null}[];
     selectedVersion:number|null;
+    archived:boolean;
 }>();
 const form = useForm({csv:'',version:0,workbook:null as File | null});
 const proposed = ref<Guest[]>([]);
@@ -86,8 +87,9 @@ function save() {
     <Head title="Список гостей" />
     <AppLayout :breadcrumbs="[{title:'Размещение',href:'/hospitality'},{title:'Список гостей',href:route('hospitality.guests',{allocation:booking.id})}]">
         <main class="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-8">
-            <header class="moon-header space-y-2"><h1 class="break-words text-2xl font-semibold">Список гостей · {{ booking.title }}</h1><p class="text-sm text-muted-foreground">{{ russianDate(booking.arrival_on) }} – {{ russianDate(booking.departure_on) }} · гостей по брони {{ booking.guests }}</p></header>
-            <section class="moon-panel space-y-3 p-5">
+            <header class="moon-header space-y-2"><h1 class="break-words text-2xl font-semibold">Список гостей · {{ booking.title }}</h1><p class="text-sm text-muted-foreground">{{ russianDate(booking.arrival_on) }} – {{ russianDate(booking.departure_on) }}<template v-if="!archived"> · гостей по брони {{ booking.guests }}</template></p></header>
+            <p v-if="archived" class="text-sm text-muted-foreground">Архивный список гостей · только просмотр.</p>
+            <section v-else class="moon-panel space-y-3 p-5">
                 <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold">Импорт Excel или CSV</h2><a :href="template" download="guest-list.csv" class="moon-action">Скачать шаблон CSV</a></div>
                 <p class="text-sm text-muted-foreground">Первая строка <code>name,allocation,room</code>. Укажите имя, позицию брони и номер комнаты. При необходимости добавьте столбцы arrival,departure с датами проживания. Для Excel используйте первый лист.</p>
                 <ul class="space-y-1 text-sm"><li v-for="room in rooms" :key="room.id">Позиция <strong>{{ room.id }}</strong> · {{ room.property }} · {{ room.name }} · комнаты 1–{{ room.rooms }}</li></ul>
@@ -110,7 +112,7 @@ function save() {
                 <nav v-else class="flex flex-wrap gap-2" aria-label="Версии списка">
                     <Link v-for="entry in versions" :key="entry.version" :href="route('hospitality.guests',{allocation:booking.id,version:entry.version})" :aria-current="entry.version === selectedVersion ? 'page' : undefined" class="rounded-lg border px-3 py-2 text-sm" :class="entry.version === selectedVersion ? 'bg-accent' : ''">Версия {{ entry.version }} · {{ entry.name ?? 'Сотрудник' }} · {{ entry.created_at }}</Link>
                 </nav>
-                <p v-if="selectedVersion" class="text-sm text-muted-foreground">{{ guests.length }} из {{ booking.guests }} гостей</p>
+                <p v-if="selectedVersion" class="text-sm text-muted-foreground">{{ guests.length }}<template v-if="!archived"> из {{ booking.guests }}</template> гостей</p>
                 <ul class="divide-y"><li v-for="(guest,index) in guests" :key="index" class="break-words py-2 text-sm">{{ guest.name }} · {{ roomLabel(guest.allocation) }} · комната {{ guest.room }}<span v-if="guest.arrival && guest.departure"> · {{ russianDate(guest.arrival) }} - {{ russianDate(guest.departure) }}</span></li></ul>
             </section>
         </main>

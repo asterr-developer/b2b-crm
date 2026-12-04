@@ -86,17 +86,18 @@ class WorkController extends Controller
             ->selectRaw('request.id, request.title, MIN(allocation.expires_at) as expires_at')
             ->groupBy('request.id', 'request.title')->orderBy('expires_at');
 
+        $hotelToday = $now->copy()->setTimezone('Europe/Moscow');
         $groups = GroupRequest::visibleTo($user);
         $deposit = DB::table('deal_payments as p')->join('group_requests as g', 'g.deal_id', '=', 'p.deal_id')
             ->join('deals as d', 'd.id', '=', 'g.deal_id')
             ->whereIn('g.id', (clone $groups)->select('id'))->where('d.stage', '!=', 'lost')
-            ->where('p.kind', 'deposit')->whereNull('p.paid_at')->where('p.due_on', '<', $now->toDateString())
-            ->where(fn ($query) => $query->whereNull('g.departure_on')->orWhere('g.departure_on', '>', $now->toDateString()))
+            ->where('p.kind', 'deposit')->whereNull('p.paid_at')->where('p.due_on', '<', $hotelToday->toDateString())
+            ->where(fn ($query) => $query->whereNull('g.departure_on')->orWhere('g.departure_on', '>', $hotelToday->toDateString()))
             ->orderBy('p.due_on')->orderBy('g.id');
         $anchor = DB::table('hotel_allocations')->whereColumn('group_request_id', 'group_requests.id')
-            ->where('status', 'booked')->where('departure_on', '>', $now->toDateString())->selectRaw('MAX(id)');
+            ->where('status', 'booked')->where('departure_on', '>', $hotelToday->toDateString())->selectRaw('MAX(id)');
         $list = DB::table('hotel_guest_lists')->where('allocation_id', '=', $anchor)->latest('version')->limit(1)->select('guests');
-        $arrivals = (clone $groups)->whereBetween('arrival_on', [$now->toDateString(), $now->copy()->addDays(6)->toDateString()])
+        $arrivals = (clone $groups)->whereBetween('arrival_on', [$hotelToday->toDateString(), $hotelToday->copy()->addDays(6)->toDateString()])
             ->whereNotNull('guests')->where('guests', '>', 0)->where($anchor, '>', 0)
             ->select(['id', 'title', 'arrival_on', 'guests'])->selectSub($list, 'guest_list')
             ->orderBy('arrival_on')->orderBy('id')->cursor()

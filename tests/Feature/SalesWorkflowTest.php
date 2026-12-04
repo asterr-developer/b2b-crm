@@ -8,6 +8,7 @@ use App\Models\DealActivity;
 use App\Models\Proposal;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -67,8 +68,12 @@ class SalesWorkflowTest extends TestCase
             ->assertHeader('Content-Type', 'message/rfc822')->assertSee('application/pdf', false)->assertSee('X-Unsent: 1', false);
         $pdf = $this->get(route('deals.proposal.pdf', [$id, $second->id]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        Http::preventStrayRequests();
         $this->get(route('deals.show', $id))->assertInertia(fn (Assert $page) => $page
             ->component('Deal')->where('contacts.0.role', 'Закупки')->has('history', 2)->has('proposals', 2));
+        $createdDay = Deal::findOrFail($id)->created_at->toDateString();
+        $this->get(route('reports', ['from' => $createdDay, 'to' => $createdDay]))
+            ->assertInertia(fn (Assert $page) => $page->where('conversion.0.count', 1));
         $this->get(route('reports'))->assertInertia(fn (Assert $page) => $page
             ->component('Reports')->where('forecast.2027-01', 70000)->where('conversion.2.count', 1));
 
