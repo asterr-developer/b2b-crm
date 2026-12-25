@@ -29,3 +29,10 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+
+/bootstrap/backup.local.php
+/AGENTS.md
+/PROJECT-MAP.md
+/.playwright-cli/
+/database/*.sqlite*
+/db-safety/

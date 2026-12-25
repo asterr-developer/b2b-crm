@@ -76,17 +76,16 @@ class PipelineController extends Controller
                 ->orWhereHas('contact.company', fn ($company) => $company->whereLike('name', '%'.$search.'%')));
         }
         $counts = (clone $visible)->selectRaw('stage, COUNT(*) AS total')->groupBy('stage')->pluck('total', 'stage');
-        $deals = collect();
+        $deals = (new Deal)->newCollection();
         foreach (array_keys(self::STAGES) as $stage) {
-            $deals = $deals->concat((clone $visible)->where('stage', $stage)
-                ->select(['id', 'contact_id', 'assignee_id', 'title', 'amount', 'stage', 'revision', 'created_at'])
-                ->with(['contact:id,company_id,name', 'contact.company:id,name', 'assignee:id,name'])
+            $deals->push(...(clone $visible)->where('stage', $stage)
+                ->select(['id', 'contact_id', 'assignee_id', 'title', 'amount', 'stage', 'revision'])
                 ->withCount(['activities as open_tasks_count' => fn ($tasks) => $tasks->where('kind', 'task')->whereNull('completed_at')])
                 ->withMin(['activities as next_task_due_at' => fn ($tasks) => $tasks->where('kind', 'task')->whereNull('completed_at')], 'due_at')
-                ->addSelect(['stage_entered_at' => DB::table('deal_transitions')->select('created_at')
-                    ->whereColumn('deal_id', 'deals.id')->latest('id')->limit(1)])
                 ->latest('id')->limit(50)->get());
         }
+
+        $deals->load(['contact:id,company_id,name', 'contact.company:id,name', 'assignee:id,name']);
 
         return Inertia::render('Dashboard', [
             'deals' => $deals,

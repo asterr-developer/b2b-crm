@@ -2,7 +2,7 @@
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ChartNoAxesColumn, Layers3, Plus, Search, UsersRound } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 type Assignee = { id: number; name: string };
 
@@ -12,8 +12,6 @@ type Deal = {
     amount: string;
     stage: string;
     revision: number;
-    created_at: string;
-    stage_entered_at: string | null;
     open_tasks_count: number;
     next_task_due_at: string | null;
     assignee: Assignee | null;
@@ -26,6 +24,13 @@ const breadcrumbs = [{ title: 'Воронка продаж', href: '/dashboard' 
 const showForm = ref(false);
 const dragged = ref<Deal>();
 const newDeal = useForm({ company: '', contact: '', email: '', title: '', amount: '' });
+const dealsByStage = computed(() => {
+    const groups: Record<string, Deal[]> = {};
+    for (const deal of props.deals) {
+        (groups[deal.stage] ??= []).push(deal);
+    }
+    return groups;
+});
 const transition = useForm({ stage: '', revision: 0 });
 const assignment = useForm({ assignee_id: 0, revision: 0 });
 const lookup = useForm({ search: props.search });
@@ -198,7 +203,7 @@ function assignDeal(deal: Deal, event: Event) {
                     </h2>
                     <ul class="space-y-2">
                         <li
-                            v-for="deal in deals.filter((item) => item.stage === stage)"
+                            v-for="deal in dealsByStage[stage] ?? []"
                             :key="deal.id"
                             class="space-y-3 rounded-lg border bg-card p-3 shadow-sm transition-colors hover:border-primary/50"
                             :draggable="Boolean(transitions[deal.stage]?.length)"
